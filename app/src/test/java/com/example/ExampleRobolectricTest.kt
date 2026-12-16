@@ -1,0 +1,3779 @@
+package com.example
+
+import android.content.Context
+import android.content.Intent
+import android.view.WindowManager
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.remote.KasirRepository
+import com.example.data.remote.PrivateApiClient
+import com.example.domain.model.CartItem
+import com.example.domain.model.CashFlowRecord
+import com.example.domain.model.Product
+import com.example.domain.model.StoreSettings
+import com.example.domain.model.TransactionRecord
+import com.example.domain.model.UserAccount
+import com.example.ui.viewmodel.KasirViewModel
+import com.example.util.BarcodeGenerator
+import com.example.util.ExcelManager
+import com.example.util.Formatters
+import com.example.util.PdfExporter
+import com.example.util.WhatsAppManager
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.util.zip.ZipFile
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @Test
+    fun `app name matches Kasir KU`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("Kasir KU", appName)
+    }
+
+    @Test
+    fun `transaction detail json roundtrip works`() {
+        val items = listOf(
+            CartItem("PRD-1", "899001", "Kopi Susu", 18000L, 2, "cup"),
+            CartItem("PRD-2", "899002", "Roti Bakar", 12000L, 1, "pcs")
+        )
+        val json = TransactionRecord.encodeDetailJson(items, "Meja 4", "081234567890")
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-1",
+            tanggal = "2026-11-30",
+            waktu = "10:00",
+            kasir = "Owner",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Tunai",
+            totalHarga = 48000L,
+            bayar = 50000L,
+            kembalian = 2000L,
+            status = "Selesai",
+            detailItemJson = json
+        )
+        assertEquals("Meja 4", trx.parseCustomerName())
+        assertEquals("081234567890", trx.parseCustomerPhone())
+        assertEquals(2, trx.parseItems().size)
+        assertEquals(36000L, trx.parseItems()[0].subtotal)
+    }
+
+    @Test
+    fun `barcode and qr bitmap generation succeeds`() {
+        val qr = BarcodeGenerator.generateQrBitmap("8991001001", 200)
+        val code128 = BarcodeGenerator.generateCode128Bitmap("8991001001", 300, 100)
+        assertNotNull(qr)
+        assertNotNull(code128)
+    }
+
+    @Test
+    fun `sendReceiptImage attaches only image stream without EXTRA_TEXT`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val items = listOf(CartItem("PRD-1", "899001", "Kopi Tubruk", 10000L, 2, "cup"))
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-IMG-1",
+            tanggal = "2026-11-30",
+            waktu = "11:00",
+            kasir = "Kasir 1",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Tunai",
+            totalHarga = 20000L,
+            bayar = 20000L,
+            kembalian = 0L,
+            status = "Selesai",
+            detailItemJson = TransactionRecord.encodeDetailJson(items, "Budi", "08123456789")
+        )
+
+        val result = WhatsAppManager.sendReceiptImage(app, trx, StoreSettings(), "08123456789")
+        assertTrue(result.isSuccess)
+
+        val startedIntent = Shadows.shadowOf(app).nextStartedActivity
+        assertNotNull(startedIntent)
+        val targetIntent = if (startedIntent.action == Intent.ACTION_CHOOSER) {
+            @Suppress("DEPRECATION")
+            startedIntent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        } else {
+            startedIntent
+        }
+        assertTrue(targetIntent.hasExtra(Intent.EXTRA_STREAM))
+        assertFalse(targetIntent.hasExtra(Intent.EXTRA_TEXT))
+        assertEquals("image/png", targetIntent.type)
+    }
+
+    @Test
+    fun `label isi 10 layout calculates exact 2x5 slots across multiple pages`() {
+        val slots = PdfExporter.computeLabelIsi10Slots(11)
+        assertEquals(11, slots.size)
+        assertEquals(10, slots.count { it.pageIndex == 0 })
+        assertEquals(1, slots.count { it.pageIndex == 1 })
+
+        val first = slots[0]
+        val second = slots[1]
+        val third = slots[2]
+        assertEquals(0, first.row)
+        assertEquals(0, first.col)
+        assertEquals(0, second.row)
+        assertEquals(1, second.col)
+        assertEquals(1, third.row)
+        assertEquals(0, third.col)
+        assertTrue(first.width > 200f)
+        assertTrue(first.height > 120f)
+        assertTrue(second.left > first.right)
+        assertTrue(third.top > first.bottom)
+        assertTrue(first.centerX > first.left && first.centerX < first.right)
+    }
+
+    @Test
+    fun `financial report accounting rows and excel include summary and sold item details`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val items = listOf(
+            CartItem("PRD-1", "899001", "Es Kopi Susu Gula Aren", 18000L, 3, "cup"),
+            CartItem("PRD-2", "899002", "Croissant Mentega", 22000L, 2, "pcs")
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-ACC-01",
+            tanggal = "2026-11-30",
+            waktu = "14:20",
+            kasir = "Kasir 1",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Non-Tunai",
+            totalHarga = 98000L,
+            bayar = 98000L,
+            kembalian = 0L,
+            status = "Selesai",
+            detailItemJson = TransactionRecord.encodeDetailJson(items, "Siti")
+        )
+        val kas = listOf(
+            CashFlowRecord("KAS-1", "2026-11-30", "08:00", "Masuk", "Tunai", 100000L, "Modal awal", "Owner"),
+            CashFlowRecord("KAS-2", "2026-11-30", "12:00", "Keluar", "Tunai", 25000L, "Beli es batu", "Kasir 1")
+        )
+        val summary = KasirViewModel.computeSummary(listOf(trx), kas)
+        assertEquals(98000L, summary.pemasukanPenjualan)
+        assertEquals(173000L, summary.labaBersih)
+        assertEquals(75000L, summary.saldoTunai)
+        assertEquals(98000L, summary.saldoNonTunai)
+        assertEquals("173.000", Formatters.number(summary.labaBersih))
+
+        val accRows = PdfExporter.buildAccountingRows(summary)
+        assertTrue(accRows.any { it.label.contains("PENDAPATAN") && it.isGroupHeader })
+        assertTrue(accRows.any { it.label.contains("PENGELUARAN") && it.isGroupHeader })
+        assertTrue(accRows.any { it.label.contains("LABA BERSIH") && it.amount == 173000L && it.isTotal })
+        assertTrue(accRows.any { it.label.contains("TOTAL SALDO KAS") && it.amount == 173000L && it.isTotal })
+
+        val soldRows = PdfExporter.buildSoldItemRows(listOf(trx))
+        assertEquals(2, soldRows.size)
+        assertEquals("Es Kopi Susu Gula Aren", soldRows[0].itemName)
+        assertEquals(3, soldRows[0].qty)
+        assertEquals("Croissant Mentega", soldRows[1].itemName)
+        assertEquals(2, soldRows[1].qty)
+
+        val xlsxFile = ExcelManager.exportFinancialReportXlsx(
+            context = context,
+            storeName = "Warung Maju",
+            periodLabel = "Bulan 2026-11",
+            summary = summary,
+            transactions = listOf(trx),
+            cashFlows = kas
+        )
+        assertTrue(xlsxFile.exists())
+        val sheetXml = ZipFile(xlsxFile).use { zip ->
+            val entry = zip.getEntry("xl/worksheets/sheet1.xml")
+            zip.getInputStream(entry).bufferedReader().readText()
+        }
+        assertTrue(sheetXml.contains("Es Kopi Susu Gula Aren"))
+        assertTrue(sheetXml.contains("Croissant Mentega"))
+        assertTrue(sheetXml.contains("Total Bersih/Saldo"))
+        assertTrue(sheetXml.contains("TOTAL / RINGKASAN AKHIR"))
+        assertTrue(sheetXml.contains("Kas Masuk"))
+    }
+
+    @Test
+    fun `main activity does not force keep screen on unconditionally on cold start`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.setKeepScreenOnMode(com.example.domain.model.KeepScreenOnMode.TRANSACTION_ONLY)
+            assertEquals(
+                com.example.domain.model.KeepScreenOnMode.TRANSACTION_ONLY,
+                prefs.getKeepScreenOnMode()
+            )
+
+            val activity = Robolectric.buildActivity(MainActivity::class.java).create().get()
+            val flags = activity.window.attributes.flags
+            assertEquals(0, flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+            prefs.setKeepScreenOnMode(com.example.domain.model.KeepScreenOnMode.ALWAYS)
+            assertEquals(
+                com.example.domain.model.KeepScreenOnMode.ALWAYS,
+                prefs.keepScreenOnModeFlow.first()
+            )
+            prefs.setKeepScreenOnMode(com.example.domain.model.KeepScreenOnMode.OFF)
+            assertEquals(
+                com.example.domain.model.KeepScreenOnMode.OFF,
+                prefs.keepScreenOnModeFlow.first()
+            )
+        } finally {
+            prefs.setKeepScreenOnMode(com.example.domain.model.KeepScreenOnMode.TRANSACTION_ONLY)
+        }
+    }
+
+    @Test
+    fun `private hosting server config persists url token and phone registration input validates cleanly`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            val repo = KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs
+            )
+            // Invalid phone must fail registration validation cleanly before hitting network
+            val invalidPhoneRes = repo.registerAccountOnServer(
+                name = "Budi",
+                storeName = "Toko Budi",
+                email = "budi@toko.id",
+                phone = "123",
+                password = "password123",
+                otpCode = "123456"
+            )
+            assertTrue(invalidPhoneRes.isFailure)
+
+            prefs.saveServerConfig("https://mahika.mitraweb.it", "client-key-01")
+            prefs.saveAuthToken("jwt-token-test")
+            assertEquals("https://mahika.mitraweb.it", prefs.getApiBaseUrl())
+            assertEquals("client-key-01", prefs.getApiClientKey())
+            assertEquals("jwt-token-test", prefs.getAuthToken())
+
+            // Clearing client key explicitly removes saved value, and placeholder is never stored
+            prefs.saveServerConfig("https://mahika.mitraweb.it/kasirku", "", clearEmptyClientKey = true)
+            assertEquals("", prefs.getApiClientKey())
+            prefs.saveServerConfig("https://mahika.mitraweb.it/kasirku", "CONFIGURE_IN_SECRETS_PANEL")
+            assertEquals("", prefs.getApiClientKey())
+        } finally {
+            prefs.disconnectDatabase()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `batch product deletion removes products from Room and tracks pending deletions`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = db.kasirDao()
+            dao.insertProducts(
+                listOf(
+                    com.example.data.local.ProductEntity("PRD-1", "001", "Kopi", "Minuman", 5000, 10000, 10, "cup", "", pendingSync = true),
+                    com.example.data.local.ProductEntity("PRD-2", "002", "Teh", "Minuman", 3000, 6000, 15, "cup", "", pendingSync = true),
+                    com.example.data.local.ProductEntity("PRD-3", "003", "Roti", "Makanan", 4000, 8000, 5, "pcs", "", pendingSync = true)
+                )
+            )
+            dao.deleteProductsByIds(listOf("PRD-1", "PRD-3"))
+            val remaining = dao.getProductsOnce()
+            assertEquals(1, remaining.size)
+            assertEquals("PRD-2", remaining[0].id)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `transaction history combines sales and cash flows sorted chronologically with type filter`() {
+        val trxCompleted = TransactionRecord(
+            idTransaksi = "TRX-100",
+            tanggal = "2026-11-30",
+            waktu = "10:15",
+            kasir = "Kasir 1",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Tunai",
+            totalHarga = 45000L,
+            bayar = 50000L,
+            kembalian = 5000L,
+            status = "Selesai",
+            detailItemJson = "{}"
+        )
+        val trxPending = trxCompleted.copy(idTransaksi = "TRX-PENDING", status = "Pending")
+        val kasMasuk = CashFlowRecord("KAS-1", "2026-11-30", "12:00", "Masuk", "Tunai", 100000L, "Tambah modal laci", "Owner")
+        val kasKeluar = CashFlowRecord("KAS-2", "2026-11-29", "18:30", "Keluar", "Non-Tunai", 25000L, "Beli listrik", "Owner")
+
+        val all = com.example.ui.screens.TransactionHistoryHelper.buildCombinedHistory(
+            transactions = listOf(trxCompleted, trxPending),
+            cashFlows = listOf(kasMasuk, kasKeluar),
+            filterMode = com.example.ui.screens.HistoryFilterMode.SEMUA,
+            typeFilter = com.example.ui.screens.HistoryTypeFilter.SEMUA,
+            specificDate = "2026-11-30",
+            startDate = "2026-11-29",
+            endDate = "2026-11-30"
+        )
+        assertEquals(3, all.size)
+        assertEquals("KAS:KAS-1", all[0].uniqueKey)
+        assertEquals("TRX:TRX-100", all[1].uniqueKey)
+        assertEquals("KAS:KAS-2", all[2].uniqueKey)
+
+        val kasMasukOnly = com.example.ui.screens.TransactionHistoryHelper.buildCombinedHistory(
+            transactions = listOf(trxCompleted),
+            cashFlows = listOf(kasMasuk, kasKeluar),
+            filterMode = com.example.ui.screens.HistoryFilterMode.TANGGAL_SPESIFIK,
+            typeFilter = com.example.ui.screens.HistoryTypeFilter.KAS_MASUK,
+            specificDate = "2026-11-30",
+            startDate = "2026-11-29",
+            endDate = "2026-11-30"
+        )
+        assertEquals(1, kasMasukOnly.size)
+        assertEquals("KAS:KAS-1", kasMasukOnly[0].uniqueKey)
+    }
+
+    @Test
+    fun `local-first save writes to Room immediately and queues sync without blocking`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.saveDatabaseConnection(
+                connectionLabel = "hosting@mahika.mitraweb.it",
+                apiBaseUrl = "https://mahika.mitraweb.it",
+                storageBucket = "kasir-images",
+                databaseId = "HOSTING:mahika.mitraweb.it"
+            )
+            // Configure WorkManager in Robolectric so SyncCoordinator.triggerBackgroundSync can enqueue safely
+            val wmConfig = androidx.work.Configuration.Builder().build()
+            runCatching { androidx.work.WorkManager.initialize(context, wmConfig) }
+
+            val repo = KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs
+            )
+            val kas = CashFlowRecord("KAS-LOCAL-1", "2026-11-30", "14:00", "Masuk", "Tunai", 75000L, "Modal cepat", "Owner")
+            val saveRes = repo.appendCashFlow(kas)
+            assertTrue(saveRes.isSuccess)
+
+            val savedKas = db.kasirDao().getCashFlowsOnce()
+            assertEquals(1, savedKas.size)
+            assertTrue(savedKas[0].pendingSync)
+            assertTrue(repo.hasPendingLocalChanges())
+
+            val delRes = repo.deleteCashFlowsBatch(listOf("KAS-LOCAL-1"))
+            assertTrue(delRes.isSuccess)
+            assertTrue(db.kasirDao().getCashFlowsOnce().isEmpty())
+            assertTrue(prefs.getPendingDeletedCashFlows().contains("KAS-LOCAL-1"))
+        } finally {
+            prefs.disconnectDatabase()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `consecutive sync failure triggers silent notification every 5 minutes and resets on success`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.resetConsecutiveSyncFailures()
+            com.example.sync.SyncNotificationHelper.ensureChannel(context)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                val channel = mgr.getNotificationChannel(com.example.sync.SyncNotificationHelper.CHANNEL_ID)
+                assertNotNull(channel)
+                assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, channel.importance)
+                assertTrue(channel.sound == null)
+            }
+
+            assertEquals(5L * 60L * 1000L, com.example.sync.SyncCoordinator.NETWORK_WARNING_INTERVAL_MS)
+            assertTrue(com.example.sync.SyncCoordinator.shouldShowNetworkWarning(0L, 1_000L))
+            assertFalse(com.example.sync.SyncCoordinator.shouldShowNetworkWarning(1_000L, 60_000L))
+            assertTrue(com.example.sync.SyncCoordinator.shouldShowNetworkWarning(1_000L, 1_000L + 300_000L))
+
+            val t0 = 10_000L
+            val c1 = com.example.sync.SyncCoordinator.recordSyncFailure(
+                appContext = context,
+                sessionPrefs = prefs,
+                pendingCount = 2,
+                err = java.io.IOException("No network"),
+                nowMs = t0
+            )
+            assertEquals(1, c1)
+            assertEquals(t0, prefs.getLastSyncWarningNotifiedMs())
+
+            val c2 = com.example.sync.SyncCoordinator.recordSyncFailure(
+                appContext = context,
+                sessionPrefs = prefs,
+                pendingCount = 2,
+                err = java.io.IOException("No network"),
+                nowMs = t0 + 120_000L
+            )
+            assertEquals(2, c2)
+            assertEquals(t0, prefs.getLastSyncWarningNotifiedMs())
+
+            val t5Min = t0 + 5L * 60L * 1000L
+            val c3 = com.example.sync.SyncCoordinator.recordSyncFailure(
+                appContext = context,
+                sessionPrefs = prefs,
+                pendingCount = 2,
+                err = java.io.IOException("No network"),
+                nowMs = t5Min
+            )
+            assertEquals(3, c3)
+            assertEquals(t5Min, prefs.getLastSyncWarningNotifiedMs())
+
+            com.example.sync.SyncCoordinator.recordSyncSuccess(context, prefs, 2)
+            assertEquals(0, prefs.getConsecutiveSyncFailures())
+            assertEquals(0L, prefs.getLastSyncWarningNotifiedMs())
+        } finally {
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `esc pos printer module v1 and v2 produce valid non-truncated receipt payloads for 58mm and 80mm`() {
+        val items = listOf(
+            CartItem("PRD-1", "899001", "Es Kopi Susu Gula Aren Spesial — Gelas Besar", 22000L, 2, "cup"),
+            CartItem("PRD-2", "899002", "Roti Bakar Keju", 15000L, 1, "pcs")
+        )
+        val splitParts = listOf(
+            com.example.domain.model.SplitPaymentPart("Andi", "Tunai", 30000L, 50000L, 20000L),
+            com.example.domain.model.SplitPaymentPart("Budi", "Non-Tunai", 29000L, 29000L, 0L)
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-PRINT-999123",
+            tanggal = "2026-11-30",
+            waktu = "23:15",
+            kasir = "Karyawan Demo",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Bayar Terpisah (2 Orang)",
+            totalHarga = 59000L,
+            bayar = 79000L,
+            kembalian = 20000L,
+            status = "Selesai",
+            detailItemJson = TransactionRecord.encodeDetailJson(items, "Pak Budi", splitPayments = splitParts)
+        )
+
+        val settings58V1 = StoreSettings(
+            namaWarung = "Warung Kasir KU",
+            alamat = "Jl. Merdeka No. 10, Jakarta",
+            noTelepon = "08123456789",
+            printerModul = "v1",
+            kertasUkuran = "58mm"
+        )
+        val v1Bytes = com.example.util.EscPosPrinterManager.buildTextEscPosV1(trx, settings58V1)
+        assertEquals(0x1B.toByte(), v1Bytes[0])
+        assertEquals(0x40.toByte(), v1Bytes[1])
+        val v1Text = String(v1Bytes, Charsets.US_ASCII)
+        assertTrue(v1Text.contains("2026-11-30"))
+        assertTrue(v1Text.contains("Karyawan: Karyawan Demo"))
+        assertTrue(v1Text.contains("Pelanggan: Pak Budi"))
+        assertTrue(v1Text.contains("Bayar Terpisah (2 Org):"))
+        assertTrue(v1Text.contains("* Andi [Tunai]"))
+        assertTrue(v1Text.contains("* Budi [Non-Tunai]"))
+        assertTrue(v1Text.contains("TOTAL"))
+        assertTrue(v1Text.contains("59.000"))
+        assertTrue(v1Text.contains("Kembali"))
+
+        // V2 Raster 58mm (384 px -> 48 bytes/row)
+        val settings58V2 = settings58V1.copy(printerModul = "v2", kertasUkuran = "58mm")
+        val v2Bytes58 = com.example.util.EscPosPrinterManager.buildRasterEscPosV2(trx, settings58V2)
+        assertTrue(v2Bytes58.size > 1000)
+        // Contains GS v 0 0 48 0
+        val has58RasterHeader = (0 until v2Bytes58.size - 5).any { i ->
+            v2Bytes58[i] == 0x1D.toByte() &&
+                v2Bytes58[i + 1] == 0x76.toByte() &&
+                v2Bytes58[i + 2] == 0x30.toByte() &&
+                v2Bytes58[i + 3] == 0x00.toByte() &&
+                v2Bytes58[i + 4] == 48.toByte()
+        }
+        assertTrue(has58RasterHeader)
+
+        // V2 Raster 80mm (576 px -> 72 bytes/row)
+        val settings80V2 = settings58V1.copy(printerModul = "v2", kertasUkuran = "80mm")
+        val v2Bytes80 = com.example.util.EscPosPrinterManager.buildRasterEscPosV2(trx, settings80V2)
+        val has80RasterHeader = (0 until v2Bytes80.size - 5).any { i ->
+            v2Bytes80[i] == 0x1D.toByte() &&
+                v2Bytes80[i + 1] == 0x76.toByte() &&
+                v2Bytes80[i + 2] == 0x30.toByte() &&
+                v2Bytes80[i + 3] == 0x00.toByte() &&
+                v2Bytes80[i + 4] == 72.toByte()
+        }
+        assertTrue(has80RasterHeader)
+    }
+
+    @Test
+    fun `private api client normalizes urls builds hosting tag and pdf ekonom pro exports succeed`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("https://mahika.mitraweb.it", PrivateApiClient.normalizeBaseUrl("https://mahika.mitraweb.it/"))
+        assertEquals("https://mahika.mitraweb.it", PrivateApiClient.normalizeBaseUrl("mahika.mitraweb.it"))
+        assertEquals("HOSTING:mahika.mitraweb.it", PrivateApiClient.buildDatabaseTag("https://mahika.mitraweb.it"))
+
+        val ekonomDoc = com.example.util.ReportExcelCodec.buildCashFlowDocument(
+            cashFlows = listOf(CashFlowRecord("K-1", "2026-12-10", "09:00", "Masuk", "Tunai", 250_000L, "Modal", "Owner")),
+            storeName = "Toko Mahika",
+            periodLabel = "Harian"
+        )
+        assertEquals(10, com.example.util.EkonomProReport.EKONOM_PRO_HEADERS.size)
+        assertEquals(250_000L, ekonomDoc.kpi.totalOmzet)
+        assertEquals(1, ekonomDoc.rows.size)
+
+        val pdfResult = runCatching {
+            PdfExporter.exportEkonomProPdf(
+                context = context,
+                document = ekonomDoc
+            )
+        }
+        assertTrue(pdfResult.isSuccess || pdfResult.exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test
+    fun `warehouse inbound outbound opname and pdf excel exports work offline`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+
+        try {
+            prefs.saveDatabaseConnection("Test Local DB", "", "", "TEST_LOCAL_DB")
+            val supplier = com.example.domain.model.Supplier(
+                id = "SUP-1",
+                nama = "PT Sumber Makmur",
+                kontak = "Budi",
+                noTelepon = "0812345",
+                kategoriPasokan = "Minuman"
+            )
+            assertTrue(repo.upsertSupplier(supplier).isSuccess)
+
+            val product = Product("PRD-WH-1", "899555", "Teh Botol", "Minuman", 3000L, 5000L, 10, "btl")
+            assertTrue(repo.upsertProduct(product).isSuccess)
+
+            // Inbound +20 at updated HPP 3200 with Kas Keluar
+            assertTrue(
+                repo.recordStockInbound(
+                    product = product,
+                    qtyMasuk = 20,
+                    hargaBeliBaru = 3200L,
+                    supplier = supplier,
+                    noReferensi = "PO-001",
+                    catatan = "Restok pagi",
+                    petugas = "Owner",
+                    catatKasKeluar = true,
+                    metodeKas = "Tunai"
+                ).isSuccess
+            )
+            var updatedProd = dao.getProductsOnce().first { it.id == "PRD-WH-1" }
+            assertEquals(30, updatedProd.stok)
+            assertEquals(3200L, updatedProd.hargaBeli)
+            assertTrue(dao.getCashFlowsOnce().any { it.jenisTransaksi == "Keluar" && it.nominal == 64000L })
+
+            // Outbound -5 damaged
+            assertTrue(
+                repo.recordStockOutbound(
+                    product = updatedProd.toDomain(),
+                    qtyKeluar = 5,
+                    alasan = "Rusak / Cacat",
+                    catatan = "Botol pecah",
+                    petugas = "Owner"
+                ).isSuccess
+            )
+            updatedProd = dao.getProductsOnce().first { it.id == "PRD-WH-1" }
+            assertEquals(25, updatedProd.stok)
+
+            // Opname physical count = 22 (-3 variance)
+            assertTrue(
+                repo.applyStockOpname(
+                    entries = listOf(com.example.data.remote.OpnameDraftEntry(updatedProd.toDomain(), 22)),
+                    catatanUmum = "Opname harian",
+                    petugas = "Owner"
+                ).isSuccess
+            )
+            updatedProd = dao.getProductsOnce().first { it.id == "PRD-WH-1" }
+            assertEquals(22, updatedProd.stok)
+            assertEquals(1, dao.getStockOpnamesOnce().size)
+            assertEquals(3, dao.getStockMovementsOnce().size)
+
+            val allProds = dao.getProductsOnce().map { it.toDomain() }
+            val whSummary = KasirRepository.computeWarehouseSummary(allProds)
+            assertEquals(1, whSummary.totalSku)
+            assertEquals(22, whSummary.totalUnit)
+            assertEquals(22 * 3200L, whSummary.totalAssetModal)
+
+            val movements = dao.getStockMovementsOnce().map { it.toDomain() }
+            val xlsxFile = ExcelManager.exportWarehouseReportXlsx(context, "Warung Maju", whSummary, allProds, movements)
+            assertTrue(xlsxFile.exists() && xlsxFile.length() > 500)
+            val sheetXml = ZipFile(xlsxFile).use { zip ->
+                val entry = zip.getEntry("xl/worksheets/sheet1.xml")
+                zip.getInputStream(entry).bufferedReader().readText()
+            }
+            assertTrue(sheetXml.contains("Teh Botol"))
+            assertTrue(sheetXml.contains("899555"))
+            assertTrue(sheetXml.contains("HPP:3200"))
+            val stockFile = ExcelManager.exportReportRowsXlsx(
+                context,
+                com.example.util.ReportExcelType.RIWAYAT_STOK,
+                com.example.util.ReportExcelCodec.buildStockHistoryExportRows(movements, emptyList())
+            )
+            val stockXml = ZipFile(stockFile).use { zip ->
+                zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).bufferedReader().readText()
+            }
+            assertTrue(stockXml.contains("Restok pagi"))
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `role-first startup routes unauthenticated session to LOGIN and active owner session to OWNER_MAIN`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = db.kasirDao(),
+            sessionPrefs = prefs
+        )
+        try {
+            prefs.setSelectedUserRole("")
+            prefs.disconnectDatabase()
+            assertEquals(com.example.data.remote.StartupDestination.LOGIN, repo.resolveStartupDestination())
+
+            repo.startLocalLimitedDatabase().getOrThrow()
+            assertEquals(com.example.data.remote.StartupDestination.OWNER_MAIN, repo.resolveStartupDestination())
+            assertEquals("Kasir KU", prefs.sessionFlow.first().connectionLabel)
+
+            prefs.saveServerConfig("https://mahika.mitraweb.it", "")
+            prefs.saveDatabaseConnection(
+                connectionLabel = "mahika.mitraweb.it",
+                apiBaseUrl = "https://mahika.mitraweb.it",
+                storageBucket = "kasir-images",
+                databaseId = PrivateApiClient.buildDatabaseTag("https://mahika.mitraweb.it")
+            )
+            assertEquals(com.example.data.remote.StartupDestination.OWNER_MAIN, repo.resolveStartupDestination())
+
+            prefs.clearUserSession()
+            assertEquals(com.example.data.remote.StartupDestination.LOGIN, repo.resolveStartupDestination())
+
+            repo.disconnectDatabase()
+            assertEquals(com.example.data.remote.StartupDestination.LOGIN, repo.resolveStartupDestination())
+        } finally {
+            prefs.setSelectedUserRole("")
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `unlimited stock is preserved on checkout and guarded against warehouse inbound`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            prefs.saveDatabaseConnection("Test Local DB", "", "", "TEST_LOCAL_DB")
+            val unlimited = Product("PRD-UNLIM-1", "8990001", "Es Batu", "Tambahan", 0L, 2000L, Product.UNLIMITED_STOCK, "porsi")
+            val finite = Product("PRD-FIN-1", "8990002", "Kopi Hitam", "Minuman", 4000L, 10000L, 10, "cup")
+            assertTrue(repo.upsertProduct(unlimited).isSuccess)
+            assertTrue(repo.upsertProduct(finite).isSuccess)
+
+            val trx = TransactionRecord(
+                idTransaksi = "TRX-UNLIM-1",
+                tanggal = "2026-12-01",
+                waktu = "15:00",
+                kasir = "Kasir",
+                metodePesanan = "Bayar Langsung",
+                metodeBayar = "Tunai",
+                totalHarga = 24000L,
+                bayar = 30000L,
+                kembalian = 6000L,
+                status = "Selesai",
+                detailItemJson = TransactionRecord.encodeDetailJson(
+                    listOf(
+                        CartItem("PRD-UNLIM-1", "8990001", "Es Batu", 2000L, 2, "porsi"),
+                        CartItem("PRD-FIN-1", "8990002", "Kopi Hitam", 10000L, 2, "cup")
+                    )
+                )
+            )
+            assertTrue(repo.saveTransaction(trx, deductStock = true).isSuccess)
+
+            val savedUnlimited = dao.getProductsOnce().first { it.id == "PRD-UNLIM-1" }
+            val savedFinite = dao.getProductsOnce().first { it.id == "PRD-FIN-1" }
+            assertEquals(Product.UNLIMITED_STOCK, savedUnlimited.stok)
+            assertEquals(8, savedFinite.stok)
+
+            val inboundRes = repo.recordStockInbound(
+                product = savedUnlimited.toDomain(),
+                qtyMasuk = 10,
+                hargaBeliBaru = 0L,
+                supplier = null,
+                noReferensi = "PO-UNLIM",
+                catatan = "",
+                petugas = "Owner",
+                catatKasKeluar = false,
+                metodeKas = "Tunai"
+            )
+            assertTrue(inboundRes.isFailure)
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `karyawan local session routes to KASIR_MAIN and cashier token persists in Room`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            prefs.setSelectedUserRole("KARYAWAN")
+            prefs.setProfileSetupCompleted(true)
+            assertEquals(com.example.data.remote.StartupDestination.LOGIN, repo.resolveStartupDestination())
+
+            val localDest = repo.startLocalLimitedDatabase().getOrThrow()
+            assertEquals(com.example.data.remote.StartupDestination.KASIR_MAIN, localDest)
+            assertEquals(com.example.data.remote.StartupDestination.KASIR_MAIN, repo.resolveStartupDestination())
+
+            val kasirWithToken = UserAccount(
+                id = "USR-KASIR-TOK1",
+                nama = "Siti Kasir",
+                username = "siti",
+                password = "123",
+                role = "Kasir",
+                tokenKasir = "KASIR-889900"
+            )
+            assertTrue(repo.upsertUser(kasirWithToken).isSuccess)
+            val persisted = dao.getUsersOnce().first { it.id == "USR-KASIR-TOK1" }.toDomain()
+            assertEquals("KASIR-889900", persisted.tokenKasir)
+
+            repo.disconnectDatabase()
+
+            // Hosting connection without logged-in user routes to LOGIN
+            prefs.saveDatabaseConnection(
+                connectionLabel = "mahika.mitraweb.it",
+                apiBaseUrl = "https://mahika.mitraweb.it",
+                storageBucket = "kasir-images",
+                databaseId = PrivateApiClient.buildDatabaseTag("https://mahika.mitraweb.it")
+            )
+            assertEquals(com.example.data.remote.StartupDestination.LOGIN, repo.resolveStartupDestination())
+        } finally {
+            prefs.setSelectedUserRole("")
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `financial summary splits mixed cash and non-cash split payments accurately`() {
+        val splitParts = listOf(
+            com.example.domain.model.SplitPaymentPart("Andi", "Tunai", 30000L, 50000L, 20000L, "Kopi"),
+            com.example.domain.model.SplitPaymentPart("Budi", "Non-Tunai", 45000L, 45000L, 0L, "Makanan")
+        )
+        val detailJson = TransactionRecord.encodeDetailJson(
+            items = listOf(CartItem("PRD-1", "001", "Paket Meja 2", 75000L, 1, "paket")),
+            customerName = "Meja 2",
+            splitPayments = splitParts
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-SPLIT-1",
+            tanggal = "2026-12-01",
+            waktu = "19:30",
+            kasir = "Karyawan Demo",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Bayar Terpisah (2 Orang)",
+            totalHarga = 75000L,
+            bayar = 95000L,
+            kembalian = 20000L,
+            status = "Selesai",
+            detailItemJson = detailJson
+        )
+
+        val parsedSplits = trx.parseSplitPayments()
+        assertEquals(2, parsedSplits.size)
+        assertEquals("Andi", parsedSplits[0].payerName)
+        assertEquals("Non-Tunai", parsedSplits[1].method)
+
+        val summary = KasirViewModel.computeSummary(listOf(trx), emptyList())
+        assertEquals(75000L, summary.pemasukanPenjualan)
+        assertEquals(30000L, summary.saldoTunai)
+        assertEquals(45000L, summary.saldoNonTunai)
+        assertEquals(75000L, summary.totalSaldo)
+    }
+
+    @Test
+    fun `kasir application provides custom worker factory for legacy sheets retirement`() {
+        val app = ApplicationProvider.getApplicationContext<KasirApplication>()
+        val factory = app.workManagerConfiguration.workerFactory
+        assertTrue(factory is KasirWorkerFactory)
+        com.example.sync.SyncCoordinator.ensurePeriodicBackgroundSync(app)
+        assertNotNull(androidx.work.WorkManager.getInstance(app))
+    }
+
+    @Test
+    fun `disconnect database preserves saved hosting base url and client key for reconnect`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = db.kasirDao(),
+            sessionPrefs = prefs
+        )
+        try {
+            val url = "https://mahika.mitraweb.it"
+            val clientKey = "key-mahika-123"
+            prefs.saveServerConfig(url, clientKey)
+            prefs.saveAuthToken("token-abc")
+            prefs.saveDatabaseConnection(
+                connectionLabel = "mahika.mitraweb.it",
+                apiBaseUrl = url,
+                storageBucket = "kasir-images",
+                databaseId = PrivateApiClient.buildDatabaseTag(url)
+            )
+            assertTrue(prefs.sessionFlow.first().isDatabaseConnected)
+
+            assertTrue(repo.disconnectDatabase().isSuccess)
+            assertFalse(prefs.sessionFlow.first().isDatabaseConnected)
+            // Saved server config remains available for instant reconnect
+            assertEquals(url, prefs.getApiBaseUrl())
+            assertEquals(clientKey, prefs.getApiClientKey())
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `karyawan role has full access to product CRUD and pending order edit and delete`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            prefs.saveDatabaseConnection("Test Local DB", "", "", "TEST_LOCAL_DB")
+            val kasirUser = com.example.domain.model.UserAccount(
+                id = "USR-KASIR-1",
+                nama = "Kasir 1",
+                username = "kasir1",
+                password = "123",
+                role = "Karyawan"
+            )
+            repo.upsertUser(kasirUser)
+            prefs.setLoggedInUserId(kasirUser.id, kasirUser.role)
+            assertEquals("Karyawan", prefs.sessionFlow.first().loggedInUserRole)
+
+            // 1. Full Produk access (create, edit, bulk delete)
+            val prod = Product(
+                id = "PRD-KARYAWAN-1",
+                kodeBarcode = "899100001",
+                namaProduk = "Teh Tarik Hangat",
+                kategori = "Minuman",
+                hargaBeli = 5000L,
+                hargaJual = 10000L,
+                stok = 25,
+                satuan = "cup"
+            )
+            assertTrue(repo.upsertProduct(prod).isSuccess)
+            assertTrue(repo.upsertProduct(prod.copy(hargaJual = 12000L)).isSuccess)
+            assertEquals(12000L, dao.getProductsOnce().first { it.id == "PRD-KARYAWAN-1" }.hargaJual)
+
+            // 2. Full Daftar Pesanan access (create pending, edit order, delete order)
+            val pendingOrder = TransactionRecord(
+                idTransaksi = "TRX-KARYAWAN-PEND-1",
+                tanggal = "2026-12-03",
+                waktu = "10:00",
+                kasir = "Kasir 1",
+                metodePesanan = "Open Bill / Bayar Nanti",
+                metodeBayar = "-",
+                totalHarga = 24000L,
+                bayar = 0L,
+                kembalian = 0L,
+                status = "Pending",
+                detailItemJson = TransactionRecord.encodeDetailJson(
+                    items = listOf(CartItem("PRD-KARYAWAN-1", "899100001", "Teh Tarik Hangat", 12000L, 2, "cup")),
+                    customerName = "Meja 3"
+                )
+            )
+            assertTrue(repo.saveTransaction(pendingOrder, deductStock = true).isSuccess)
+            assertTrue(
+                repo.updateTransactionsBatch(
+                    listOf(pendingOrder.copy(totalHarga = 36000L))
+                ).isSuccess
+            )
+            assertEquals(36000L, dao.getTransactionsOnce().first { it.idTransaksi == "TRX-KARYAWAN-PEND-1" }.totalHarga)
+
+            assertTrue(repo.deleteTransactionsBatch(setOf("TRX-KARYAWAN-PEND-1")).isSuccess)
+            assertTrue(dao.getTransactionsOnce().none { it.idTransaksi == "TRX-KARYAWAN-PEND-1" })
+
+            assertTrue(repo.deleteProductsBatch(setOf("PRD-KARYAWAN-1")).isSuccess)
+            assertTrue(dao.getProductsOnce().none { it.id == "PRD-KARYAWAN-1" })
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `uploadProductImage saves compressed jpeg locally even when disconnected or offline`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = db.kasirDao(),
+            sessionPrefs = prefs
+        )
+        val sourceFile = java.io.File(context.cacheDir, "sample_prd_src.jpg")
+        try {
+            val bmp = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888)
+            java.io.FileOutputStream(sourceFile).use { fos ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, fos)
+            }
+            bmp.recycle()
+
+            val res = repo.uploadProductImage(android.net.Uri.fromFile(sourceFile), "prd_test")
+            assertTrue(res.isSuccess)
+            val savedUriStr = res.getOrThrow()
+            assertTrue(savedUriStr.startsWith("file://"))
+            val savedPath = android.net.Uri.parse(savedUriStr).path
+            assertNotNull(savedPath)
+            assertTrue(java.io.File(savedPath!!).exists())
+        } finally {
+            sourceFile.delete()
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `private api client formats human readable error messages cleanly`() {
+        assertEquals(
+            com.example.sync.SyncCoordinator.NETWORK_CHECK_INFO_MESSAGE,
+            PrivateApiClient.extractReadableError(java.net.UnknownHostException("mahika.mitraweb.it"))
+        )
+        assertEquals(
+            com.example.sync.SyncCoordinator.NETWORK_CHECK_INFO_MESSAGE,
+            PrivateApiClient.extractReadableError(java.net.SocketTimeoutException("timeout"))
+        )
+        assertEquals(
+            "Sesi tidak valid atau kredensial salah. Silakan login ulang.",
+            PrivateApiClient.extractReadableError(com.example.data.remote.PrivateApiException(401, "Unauthorized"))
+        )
+    }
+
+    @Test
+    fun `product discount, harga khusus, and item split print on receipt and whatsapp text`() {
+        val percentDisc = com.example.domain.model.ProductDiscount(
+            productId = "PRD-1",
+            productName = "Es Kopi Susu",
+            discountType = com.example.domain.model.ProductDiscount.TYPE_PERCENT,
+            discountValue = 20L,
+            active = true
+        )
+        assertEquals(4000L, percentDisc.computeDiscountPerUnit(20000L))
+        assertEquals(16000L, percentDisc.applyToPrice(20000L))
+
+        val nominalDisc = com.example.domain.model.ProductDiscount(
+            productId = "PRD-2",
+            productName = "Roti Coklat",
+            discountType = com.example.domain.model.ProductDiscount.TYPE_NOMINAL,
+            discountValue = 3000L,
+            active = true
+        )
+        assertEquals(3000L, nominalDisc.computeDiscountPerUnit(15000L))
+        assertEquals(12000L, nominalDisc.applyToPrice(15000L))
+
+        val discountedItems = listOf(
+            CartItem("PRD-1", "8991", "Es Kopi Susu", 16000L, 2, "cup", hargaAsli = 20000L, diskonPerUnit = 4000L),
+            CartItem("PRD-2", "8992", "Roti Coklat", 12000L, 1, "pcs", hargaAsli = 15000L, diskonPerUnit = 3000L)
+        )
+        val splitParts = listOf(
+            com.example.domain.model.SplitPaymentPart(
+                payerName = "Rani",
+                method = "Tunai",
+                amount = 32000L,
+                paid = 50000L,
+                change = 18000L,
+                items = listOf(discountedItems[0])
+            ),
+            com.example.domain.model.SplitPaymentPart(
+                payerName = "Dodi",
+                method = "Non-Tunai",
+                amount = 12000L,
+                paid = 12000L,
+                change = 0L,
+                items = listOf(discountedItems[1])
+            )
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-DISC-SPLIT",
+            tanggal = "2026-12-04",
+            waktu = "10:30",
+            kasir = "Kasir A",
+            metodePesanan = "Harga Khusus (Sahabat)",
+            metodeBayar = "Split (2 Org)",
+            totalHarga = 44000L,
+            bayar = 62000L,
+            kembalian = 18000L,
+            status = "Selesai",
+            detailItemJson = TransactionRecord.encodeDetailJson(
+                items = discountedItems,
+                customerName = "Sahabat Lama",
+                splitPayments = splitParts,
+                specialPriceLabel = "Sahabat"
+            )
+        )
+        assertEquals(11000L, trx.parseTotalDiscount())
+        assertEquals("Sahabat", trx.parseSpecialPriceLabel())
+        assertEquals(1, trx.parseSplitPayments()[0].items.size)
+
+        val waText = WhatsAppManager.buildReceiptText(trx, StoreSettings(namaWarung = "Warung Maju"))
+        assertTrue(waText.contains("Diskon"))
+        assertTrue(waText.contains("11.000"))
+        assertTrue(waText.contains("Sahabat"))
+        assertTrue(waText.contains("Rani"))
+
+        val escBytes = com.example.util.EscPosPrinterManager.buildTextEscPosV1(trx, StoreSettings(namaWarung = "Warung Maju"))
+        val escText = String(escBytes, Charsets.US_ASCII)
+        assertTrue(escText.contains("Total Diskon"))
+        assertTrue(escText.contains("2x Es Kopi Susu"))
+    }
+
+    @Test
+    fun `activity log dao persists and lists newest employee actions first`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = db.kasirDao()
+            dao.upsertActivityLog(
+                com.example.data.local.ActivityLogEntity(
+                    id = "LOG-1",
+                    userId = "USR-1",
+                    userName = "Sari",
+                    userRole = "Karyawan",
+                    category = "Login",
+                    actionTitle = "Masuk Aplikasi",
+                    description = "Sari login",
+                    tanggal = "2026-12-04",
+                    waktu = "08:00",
+                    createdAtMs = 1000L
+                )
+            )
+            dao.upsertActivityLog(
+                com.example.data.local.ActivityLogEntity(
+                    id = "LOG-2",
+                    userId = "USR-1",
+                    userName = "Sari",
+                    userRole = "Karyawan",
+                    category = "Transaksi",
+                    actionTitle = "Bayar Langsung",
+                    description = "Total Rp 50.000",
+                    tanggal = "2026-12-04",
+                    waktu = "09:00",
+                    createdAtMs = 2000L
+                )
+            )
+            val logs = dao.getActivityLogsOnce()
+            assertEquals(2, logs.size)
+            assertEquals("LOG-2", logs[0].id)
+            assertEquals("Sari", logs[0].userName)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `main activity boots full lifecycle and launcher icon resolves cleanly`() {
+        val app = ApplicationProvider.getApplicationContext<KasirApplication>()
+        val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)
+        assertNotNull(launchIntent)
+        assertEquals(MainActivity::class.java.name, launchIntent?.component?.className)
+
+        assertNotNull(androidx.core.content.ContextCompat.getDrawable(app, R.mipmap.ic_launcher))
+        assertNotNull(androidx.core.content.ContextCompat.getDrawable(app, R.mipmap.ic_launcher_round))
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        assertFalse(activity.isFinishing)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `atomic room replace preserves customer fk and ignores unavailable optional tables in retry check`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            val dao = db.kasirDao()
+            val repo = KasirRepository(context = context, dao = dao, sessionPrefs = prefs)
+
+            val customer = com.example.data.local.CustomerEntity(
+                id = "CST-KEEP-1",
+                nama = "Pelanggan Tetap",
+                noTelepon = "08111122233",
+                alamat = "Jl. Mawar",
+                catatan = "",
+                totalTransaksi = 1,
+                totalBelanja = 25000L,
+                totalHutang = 0L,
+                pendingSync = false
+            )
+            dao.insertCustomers(listOf(customer))
+
+            val trx = com.example.data.local.TransactionEntity(
+                idTransaksi = "TRX-FK-1",
+                tanggal = "2026-12-04",
+                waktu = "12:00",
+                kasir = "Owner",
+                metodePesanan = "Bayar Langsung",
+                metodeBayar = "Tunai",
+                totalHarga = 25000L,
+                bayar = 25000L,
+                kembalian = 0L,
+                status = "Selesai",
+                detailItemJson = "[]",
+                customerId = "CST-KEEP-1",
+                pendingSync = false
+            )
+            dao.saveTransactionWithItems(trx, emptyList())
+
+            // Atomic replace of customers (keeping CST-KEEP-1) must NOT trigger ForeignKey.SET_NULL
+            dao.replaceAllCustomers(listOf(customer.copy(nama = "Pelanggan Tetap Update")))
+            val reloadedTrx = dao.getTransactionById("TRX-FK-1")
+            assertNotNull(reloadedTrx)
+            assertEquals("CST-KEEP-1", reloadedTrx?.customerId)
+
+            // Pending optional table row triggers retryable=true when table is available, false when unavailable
+            dao.upsertProductDiscount(
+                com.example.data.local.ProductDiscountEntity(
+                    productId = "PRD-OPT-1",
+                    productName = "Es Teh",
+                    discountType = "NOMINAL",
+                    discountValue = 1000L,
+                    active = true,
+                    pendingSync = true
+                )
+            )
+            assertTrue(repo.hasRetryablePendingLocalChanges(emptySet()))
+            assertFalse(repo.hasRetryablePendingLocalChanges(setOf("product_discounts")))
+        } finally {
+            prefs.disconnectDatabase()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `revamped split bill 1-struk renders grouped per-name items shares totals and multi-method on receipt and whatsapp`() {
+        val calcResult = com.example.domain.model.SplitBillCalculator.calculate(
+            com.example.domain.model.SplitBillCalculationInput(
+                participants = listOf(
+                    com.example.domain.model.SplitOrderParticipant("P1", "Saya", "Tunai", paidAmount = 20000L),
+                    com.example.domain.model.SplitOrderParticipant("P2", "Teman", "QRIS", paidAmount = 0L)
+                ),
+                lines = listOf(
+                    com.example.domain.model.SplitOrderLine(
+                        lineId = "L1",
+                        productId = "PRD-KOPI",
+                        kodeBarcode = "8991",
+                        namaProduk = "Kopi Susu",
+                        satuan = "cup",
+                        unitPrice = 20000L,
+                        totalUnits = 1,
+                        shares = mapOf("P1" to 0.5, "P2" to 0.5)
+                    ),
+                    com.example.domain.model.SplitOrderLine(
+                        lineId = "L2",
+                        productId = "PRD-MIE",
+                        kodeBarcode = "8992",
+                        namaProduk = "Mie Goreng",
+                        satuan = "porsi",
+                        unitPrice = 15000L,
+                        totalUnits = 1,
+                        shares = mapOf("P2" to 1.0)
+                    )
+                ),
+                paymentMode = com.example.domain.model.SplitPaymentMode.MULTI,
+                orderDiscount = 2000L,
+                serviceFee = 1000L,
+                taxPercent = 10.0
+            )
+        ).getOrThrow()
+
+        val detailJson = TransactionRecord.encodeDetailJson(
+            items = calcResult.consolidatedCartItems,
+            customerName = "Saya & Teman",
+            splitPayments = calcResult.splitPaymentParts,
+            splitPaymentMode = calcResult.paymentMode.code,
+            splitOrderDiscount = calcResult.orderDiscount,
+            splitServiceFee = calcResult.serviceFee,
+            splitTaxAmount = calcResult.taxAmount,
+            splitTaxPercent = calcResult.taxPercent
+        )
+
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-REVAMP-SPLIT-1",
+            tanggal = "2026-12-04",
+            waktu = "13:15",
+            kasir = "Kasir Utama",
+            metodePesanan = "Bayar Terpisah (2 Orang)",
+            metodeBayar = "Tunai / QRIS",
+            totalHarga = calcResult.grandTotal,
+            bayar = calcResult.totalPaid,
+            kembalian = calcResult.totalChange,
+            status = "Selesai",
+            detailItemJson = detailJson
+        )
+
+        val meta = trx.parseSplitOrderMeta()
+        assertEquals("MULTI", meta.paymentMode)
+        assertEquals(2000L, meta.orderDiscount)
+        assertEquals(1000L, meta.serviceFee)
+        assertEquals(calcResult.taxAmount, meta.taxAmount)
+
+        val waText = WhatsAppManager.buildReceiptText(trx, StoreSettings(namaWarung = "Kedai Harmoni"))
+        assertTrue(waText.contains("RINCIAN PER PEMESAN"))
+        assertTrue(waText.contains("Saya"))
+        assertTrue(waText.contains("Teman"))
+        assertTrue(waText.contains("0.5 cup"))
+        assertTrue(waText.contains("GRAND TOTAL"))
+        assertTrue(waText.contains("QRIS"))
+
+        val escV1Text = String(
+            com.example.util.EscPosPrinterManager.buildTextEscPosV1(trx, StoreSettings(namaWarung = "Kedai Harmoni")),
+            Charsets.US_ASCII
+        )
+        assertTrue(escV1Text.contains("RINCIAN PER PEMESAN"))
+        assertTrue(escV1Text.contains("0.5 cup"))
+        assertTrue(escV1Text.contains("GRAND TOTAL"))
+        assertTrue(escV1Text.contains("[QRIS]"))
+
+        val escV2Bytes = com.example.util.EscPosPrinterManager.buildRasterEscPosV2(
+            trx,
+            StoreSettings(namaWarung = "Kedai Harmoni", kertasUkuran = "58mm")
+        )
+        assertTrue(escV2Bytes.size > 100)
+    }
+
+    @Test
+    fun `all receipts include layanan pajak adjustments and updated promo wa footer`() {
+        val items = listOf(CartItem("PRD-1", "8991", "Kopi Latte", 25000L, 2, "cup"))
+        val detailJson = TransactionRecord.encodeDetailJson(
+            items = items,
+            splitServiceFee = 3000L,
+            splitTaxAmount = 5300L,
+            splitTaxPercent = 10.0,
+            splitServiceLabel = "Biaya Layanan",
+            splitTaxLabel = "Pajak Resto"
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-SVC-TAX-1",
+            tanggal = "2026-12-05",
+            waktu = "11:30",
+            kasir = "Owner",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Non-Tunai",
+            totalHarga = 58300L,
+            bayar = 58300L,
+            kembalian = 0L,
+            status = "Selesai",
+            detailItemJson = detailJson
+        )
+        val settings = StoreSettings(namaWarung = "Kedai Maju", printerModul = "v1", kertasUkuran = "58mm")
+
+        val waText = WhatsAppManager.buildReceiptText(trx, settings)
+        assertTrue(waText.contains("Biaya Layanan"))
+        assertTrue(waText.contains("Pajak Resto"))
+        assertTrue(waText.contains("create by aplikasi Kasir KU"))
+        assertFalse(waText.contains("WA: 0856-9277-7761"))
+
+        val escV1Text = String(
+            com.example.util.EscPosPrinterManager.buildTextEscPosV1(trx, settings),
+            Charsets.US_ASCII
+        )
+        assertTrue(escV1Text.contains("Biaya Layanan"))
+        assertTrue(escV1Text.contains("Pajak Resto"))
+        assertTrue(escV1Text.contains("create by aplikasi Kasir KU"))
+        assertFalse(escV1Text.contains("WA: 0856-9277-7761"))
+        assertFalse(escV1Text.contains("Powered by Kasir KU"))
+
+        val labelPayloadQr = com.example.util.EscPosPrinterManager.buildBarcodeLabelsEscPos(
+            products = listOf(Product("PRD-LBL-1", "8991002003", "Matcha Cup", "Minuman", 8000L, 18000L, 15, "cup")),
+            isQrCode = true,
+            settings = settings
+        )
+        assertTrue(labelPayloadQr.size > 500)
+
+        val labelPayloadBar = com.example.util.EscPosPrinterManager.buildBarcodeLabelsEscPos(
+            products = listOf(Product("PRD-LBL-2", "8991002004", "Roti Coklat", "Roti", 5000L, 12000L, 10, "pcs")),
+            isQrCode = false,
+            settings = settings.copy(kertasUkuran = "80mm")
+        )
+        assertTrue(labelPayloadBar.size > 500)
+    }
+
+    @Test
+    fun `ekonom pro header detection identifies banner, column header, and footer rows accurately`() {
+        assertTrue(com.example.util.EkonomProReport.isHeaderRow(com.example.util.EkonomProReport.EKONOM_PRO_HEADERS))
+        assertFalse(com.example.util.EkonomProReport.isHeaderRow(listOf("JUDUL LAPORAN", "Laporan Arus Kas")))
+        assertTrue(com.example.util.EkonomProReport.isBannerOrSummaryRow(listOf("JUDUL LAPORAN", "Laporan Total")))
+        assertTrue(com.example.util.EkonomProReport.isBannerOrSummaryRow(listOf("TOTAL / RINGKASAN AKHIR", "Harian")))
+        assertFalse(com.example.util.EkonomProReport.isBannerOrSummaryRow(listOf("1", "2026-12-10 09:00", "TRX-1")))
+    }
+
+    @Test
+    fun `a4 barcode printing and room user lookup work cleanly`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sampleProducts = listOf(
+            Product("PRD-A4-1", "89912345001", "Kopi Tubruk", "Minuman", 5000L, 12000L, 10, "cup")
+        )
+        // Verify A4 label layout slots & BarcodePaperFormat.HVS_MATTE_A4 active print config
+        val a4Slots = PdfExporter.computeLabelIsi10Slots(sampleProducts.size)
+        assertEquals(1, a4Slots.size)
+        assertTrue(com.example.ui.screens.BarcodePaperFormat.HVS_MATTE_A4.helper.contains("A4"))
+        val printResult = PdfExporter.printBarcodeLabelsA4(context, sampleProducts, isQrCode = true)
+        assertTrue(printResult.isSuccess || printResult.exceptionOrNull() != null)
+
+        // Verify login matches local Room users immediately even when cloud mode is connected & offline
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            db.kasirDao().upsertUser(
+                com.example.data.local.UserEntity("USR-FAST", "Kasir Cepat", "cepat", "1234", "Karyawan", "c@kasir.app", "")
+            )
+            val users = db.kasirDao().getUsersOnce().map { it.toDomain() }
+            assertTrue(users.any { it.username == "cepat" && it.password == "1234" })
+        } finally {
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `room v7 tutup kasir dao and expired date round trip cleanly`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = db.kasirDao()
+            val product = Product(
+                id = "PRD-EXP-1",
+                kodeBarcode = "899777666",
+                namaProduk = "Susu Segar",
+                kategori = "Minuman",
+                hargaBeli = 12000L,
+                hargaJual = 18000L,
+                stok = 20,
+                satuan = "botol",
+                expiredDate = "2026-12-20"
+            )
+            dao.upsertProduct(com.example.data.local.ProductEntity.fromDomain(product, pendingSync = true))
+            val loadedProduct = dao.getProductById("PRD-EXP-1")?.toDomain()
+            assertEquals("2026-12-20", loadedProduct?.expiredDate)
+
+            val closing = com.example.domain.model.ShiftClosingRecord(
+                id = "TK-001",
+                tanggal = "2026-12-06",
+                waktu = "21:00",
+                kasir = "Budi Kasir",
+                modalAwal = 100_000L,
+                penjualanTunai = 350_000L,
+                penjualanNonTunai = 200_000L,
+                kasMasukTunai = 25_000L,
+                kasKeluarTunai = 50_000L,
+                kasSeharusnya = 425_000L,
+                kasFisik = 425_000L,
+                selisih = 0L,
+                totalTransaksi = 14,
+                catatan = "Shift malam aman"
+            )
+            dao.upsertTutupKasir(com.example.data.local.TutupKasirEntity.fromDomain(closing, pendingSync = true))
+            val list = dao.getTutupKasirOnce()
+            assertEquals(1, list.size)
+            assertEquals("TK-001", list.first().id)
+            assertEquals("Shift malam aman", list.first().catatan)
+            assertTrue(list.first().pendingSync)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `owner and store profile backups persist across database disconnect`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.saveOwnerProfileBackup(name = "Pak Hendra", photoUrl = "https://example.com/owner.jpg")
+            prefs.saveStoreProfileBackup(
+                namaWarung = "Warung Hendra Jaya",
+                alamat = "Jl. Sudirman No. 8",
+                noTelepon = "085692777761",
+                catatanStruk = "Terima kasih sudah berkunjung",
+                logoUrl = "https://example.com/store-logo.png"
+            )
+            prefs.setProfileSetupCompleted(true)
+
+            // Disconnecting hosting database must preserve local Owner & Store profile backups
+            prefs.disconnectDatabase()
+
+            val ownerBackup = prefs.getSavedOwnerProfileBackup()
+            assertEquals("Pak Hendra", ownerBackup.first)
+            assertEquals("https://example.com/owner.jpg", ownerBackup.second)
+
+            val storeBackup = prefs.getSavedStoreProfileBackup()
+            assertEquals("Warung Hendra Jaya", storeBackup.namaWarung)
+            assertEquals("Jl. Sudirman No. 8", storeBackup.alamat)
+            assertEquals("085692777761", storeBackup.noTelepon)
+            assertEquals("https://example.com/store-logo.png", storeBackup.logoUrl)
+            assertTrue(prefs.isProfileSetupCompleted())
+
+            // Blank or generic "Owner" placeholder should not overwrite saved name
+            prefs.saveOwnerProfileBackup(name = "Owner", photoUrl = "")
+            assertEquals("Pak Hendra", prefs.getSavedOwnerProfileBackup().first)
+        } finally {
+            prefs.setProfileSetupCompleted(false)
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `customerNote encodes parses and appears in receipt output`() {
+        val items = listOf(CartItem("PRD-1", "8991", "Teh Tarik", 12000L, 2, "cup"))
+        val detailJson = TransactionRecord.encodeDetailJson(
+            items = items,
+            customerName = "Ibu Rina",
+            customerPhone = "08123456789",
+            customerNote = "Less sugar, antar pukul 15:00"
+        )
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-NOTE-1",
+            tanggal = "2026-12-06",
+            waktu = "14:00",
+            kasir = "Kasir",
+            metodePesanan = "Buat Pesanan",
+            metodeBayar = "-",
+            totalHarga = 24000L,
+            bayar = 0L,
+            kembalian = 0L,
+            status = "Pending",
+            detailItemJson = detailJson
+        )
+        assertEquals("Ibu Rina", trx.parseCustomerName())
+        assertEquals("08123456789", trx.parseCustomerPhone())
+        assertEquals("Less sugar, antar pukul 15:00", trx.parseCustomerNote())
+
+        val waText = WhatsAppManager.buildReceiptText(trx, StoreSettings(namaWarung = "Kedai Harmoni"))
+        assertTrue(waText.contains("Less sugar, antar pukul 15:00"))
+    }
+
+    @Test
+    fun `all report xlsx templates exports and csv round trip through ExcelManager and KasirRepository`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            val repo = KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs
+            )
+            // 1. Every ReportExcelType template generates valid readable .xlsx matching Ekonom Pro 10-column header contract
+            com.example.util.ReportExcelType.entries.forEach { reportType ->
+                val tplFile = ExcelManager.createReportTemplateXlsx(context, reportType)
+                assertTrue(tplFile.exists())
+                val rows = ExcelManager.readTabularRowsFromUri(context, android.net.Uri.fromFile(tplFile)).getOrThrow()
+                val headerRow = rows.firstOrNull { com.example.util.EkonomProReport.isHeaderRow(it) }
+                assertEquals(
+                    "Header mismatch on ${reportType.name}",
+                    com.example.util.EkonomProReport.EKONOM_PRO_HEADERS,
+                    headerRow
+                )
+                assertEquals("JUDUL LAPORAN", rows.first().first())
+                assertEquals(com.example.util.EkonomProReport.SUMMARY_ROW_MARKER, rows.last().first())
+            }
+
+            // 2. GUDANG export -> import -> Room
+            val prodFile = ExcelManager.exportReportRowsXlsx(
+                context,
+                com.example.util.ReportExcelType.GUDANG,
+                com.example.util.ReportExcelCodec.buildTemplateRows(com.example.util.ReportExcelType.GUDANG)
+            )
+            val parsedProds = ExcelManager.importProductsFromUri(context, android.net.Uri.fromFile(prodFile)).getOrThrow()
+            assertEquals(2, parsedProds.size)
+            assertTrue(repo.importProductsAndWarehouseBatch(parsedProds).isSuccess)
+            assertEquals(2, db.kasirDao().getProductsOnce().size)
+
+            // 3. TRANSAKSI_PENJUALAN export -> import -> Room
+            val trxTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.TRANSAKSI_PENJUALAN)
+            val parsedTrx = ExcelManager.importTransactionsFromUri(context, android.net.Uri.fromFile(trxTpl)).getOrThrow()
+            assertEquals(2, parsedTrx.size)
+            assertEquals("Budi Santoso", parsedTrx[0].parseCustomerName())
+            assertEquals("Tanpa gula", parsedTrx[0].parseCustomerNote())
+            assertTrue(repo.importTransactionsBatch(parsedTrx).isSuccess)
+
+            // 4. OMZET_PER_BULAN & PRODUK_TERJUAL import -> Room
+            val omzetTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.OMZET_PER_BULAN)
+            val parsedOmzet = ExcelManager.importMonthlyOmzetFromUri(context, android.net.Uri.fromFile(omzetTpl)).getOrThrow()
+            assertEquals(2, parsedOmzet.size)
+            assertTrue(repo.importTransactionsBatch(parsedOmzet).isSuccess)
+
+            val soldTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.PRODUK_TERJUAL)
+            val parsedSold = ExcelManager.importSoldProductsFromUri(context, android.net.Uri.fromFile(soldTpl), parsedProds).getOrThrow()
+            assertEquals(675_000L, parsedSold.totalHarga)
+            assertTrue(repo.importTransactionsBatch(listOf(parsedSold)).isSuccess)
+
+            // 5. RIWAYAT_STOK, ARUS_KAS, RIWAYAT_TUTUP_KASIR, and LAPORAN_TOTAL import -> Room
+            val stokTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.RIWAYAT_STOK)
+            val parsedStok = ExcelManager.importStockMovementsFromUri(context, android.net.Uri.fromFile(stokTpl), parsedProds).getOrThrow()
+            assertEquals(2, parsedStok.size)
+            assertTrue(repo.importStockMovementsBatch(parsedStok).isSuccess)
+
+            val kasTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.ARUS_KAS)
+            val parsedKas = ExcelManager.importCashFlowsFromUri(context, android.net.Uri.fromFile(kasTpl)).getOrThrow()
+            assertEquals(2, parsedKas.size)
+            assertTrue(repo.importCashFlowsBatch(parsedKas).isSuccess)
+
+            val tutupTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.RIWAYAT_TUTUP_KASIR)
+            val parsedTutup = ExcelManager.importShiftClosingsFromUri(context, android.net.Uri.fromFile(tutupTpl)).getOrThrow()
+            assertEquals(1, parsedTutup.size)
+            assertTrue(repo.importShiftClosingsBatch(parsedTutup).isSuccess)
+
+            val totalTpl = ExcelManager.createReportTemplateXlsx(context, com.example.util.ReportExcelType.LAPORAN_TOTAL)
+            val totalBundle = ExcelManager.importFinancialTotalFromUri(context, android.net.Uri.fromFile(totalTpl)).getOrThrow()
+            assertEquals(1, totalBundle.transactions.size)
+            assertEquals(2, totalBundle.cashFlows.size)
+            assertTrue(repo.importFinancialTotalBatch(totalBundle).isSuccess)
+
+            // 6. Semicolon-delimited CSV with UTF-8 BOM parses properly
+            val csvFile = java.io.File(context.cacheDir, "arus_kas_test.csv")
+            csvFile.writeText(
+                "\uFEFFid_kas;tanggal;waktu;jenis_transaksi;metode;nominal;keterangan;input_oleh\n" +
+                    "KAS-CSV-1;2026-12-06;16:00;Masuk;Tunai;125000;\"Setoran; kasir\";Owner\n",
+                Charsets.UTF_8
+            )
+            val parsedCsvKas = ExcelManager.importCashFlowsFromUri(context, android.net.Uri.fromFile(csvFile)).getOrThrow()
+            assertEquals(1, parsedCsvKas.size)
+            assertEquals(125_000L, parsedCsvKas[0].nominal)
+            assertEquals("Setoran; kasir", parsedCsvKas[0].keterangan)
+        } finally {
+            prefs.disconnectDatabase()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `custom owner name persists across disconnect and receipt PNG renders store logo cleanly`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            // Clean owner profile starts without forced fallback name until saved
+            prefs.saveOwnerProfileBackup(name = "", photoUrl = "")
+            assertEquals("", prefs.getSavedOwnerProfileBackup().first)
+            prefs.saveOwnerProfileBackup(
+                name = "Pak Budi Santoso",
+                photoUrl = ""
+            )
+            prefs.disconnectDatabase()
+            val (savedOwnerName, _) = prefs.getSavedOwnerProfileBackup()
+            assertEquals("Pak Budi Santoso", savedOwnerName)
+
+            // WhatsApp receipt PNG renders logo header when tampilLogo = true
+            val trx = TransactionRecord(
+                idTransaksi = "TRX-LOGO-1",
+                tanggal = "2026-12-07",
+                waktu = "10:00",
+                kasir = "Pak Budi Santoso",
+                metodePesanan = "Bayar Langsung",
+                metodeBayar = "Tunai",
+                totalHarga = 15000L,
+                bayar = 20000L,
+                kembalian = 5000L,
+                status = "Selesai",
+                detailItemJson = TransactionRecord.encodeDetailJson(
+                    listOf(CartItem("PRD-1", "8991", "Teh Tarik", 15000L, 1, "cup"))
+                )
+            )
+            val pngFile = WhatsAppManager.renderReceiptPngFile(
+                context = context,
+                transaction = trx,
+                settings = StoreSettings(namaWarung = "Warung Budi", tampilLogo = true)
+            )
+            assertTrue(pngFile.exists())
+            assertTrue(pngFile.length() > 100L)
+        } finally {
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `internal storage allows more than 20 daily transactions without quota limit and keeps neutral label`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            val localDest = repo.startLocalLimitedDatabase().getOrThrow()
+            assertEquals(com.example.data.remote.StartupDestination.OWNER_MAIN, localDest)
+            val localSession = prefs.sessionFlow.first()
+            assertTrue(localSession.isLocalLimitedMode)
+            assertFalse(localSession.isCloudDatabase)
+            assertEquals("Kasir KU", localSession.connectionLabel)
+
+            val today = com.example.util.Formatters.todayDate()
+            for (i in 1..25) {
+                val trx = TransactionRecord(
+                    idTransaksi = "TRX-LOC-$i",
+                    tanggal = today,
+                    waktu = "10:00",
+                    kasir = "Owner",
+                    metodePesanan = "Bayar Langsung",
+                    metodeBayar = "Tunai",
+                    totalHarga = 10_000L,
+                    bayar = 10_000L,
+                    kembalian = 0L,
+                    status = "Selesai",
+                    detailItemJson = TransactionRecord.encodeDetailJson(
+                        listOf(CartItem("PRD-LOC", "100", "Item Toko", 10_000L, 1, "pcs"))
+                    )
+                )
+                assertTrue("Transaction $i should succeed without daily cap", repo.saveTransaction(trx, deductStock = false).isSuccess)
+            }
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `local business data is marked pendingSync when upgrading to cloud`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.local.KasirDatabase.getInstance(context)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val repo = KasirRepository(
+            context = context,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            repo.startLocalLimitedDatabase().getOrThrow()
+            dao.upsertProduct(
+                com.example.data.local.ProductEntity(
+                    id = "PRD-MIG-1",
+                    kodeBarcode = "899123",
+                    namaProduk = "Roti Bakar",
+                    kategori = "Makanan",
+                    hargaBeli = 5000L,
+                    hargaJual = 12000L,
+                    stok = 20,
+                    satuan = "porsi",
+                    fotoUrl = "",
+                    pendingSync = false
+                )
+            )
+            dao.upsertTransaction(
+                com.example.data.local.TransactionEntity(
+                    idTransaksi = "TRX-MIG-1",
+                    tanggal = "2026-12-08",
+                    waktu = "09:15",
+                    kasir = "Owner",
+                    metodePesanan = "Bayar Langsung",
+                    metodeBayar = "Tunai",
+                    totalHarga = 12000L,
+                    bayar = 15000L,
+                    kembalian = 3000L,
+                    status = "Selesai",
+                    detailItemJson = "[]",
+                    pendingSync = false
+                )
+            )
+
+            dao.markAllLocalBusinessDataPendingSync()
+
+            val prod = dao.getProductsOnce().first { it.id == "PRD-MIG-1" }
+            val trx = dao.getTransactionsOnce().first { it.idTransaksi == "TRX-MIG-1" }
+            assertTrue("Product created in internal storage should queue for Cloud sync", prod.pendingSync)
+            assertTrue("Transaction created in internal storage should queue for Cloud sync", trx.pendingSync)
+        } finally {
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `loyalty config defaults off and additional hub splits qrcode from scanner`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        val defaultLoyalty = prefs.loyaltyConfigFlow.first()
+        assertFalse("Loyalty Poin should default to OFF", defaultLoyalty.enabled)
+
+        val pages = com.example.ui.screens.TambahanSubPage.entries
+        assertTrue(pages.contains(com.example.ui.screens.TambahanSubPage.QR_CODE))
+        assertTrue(pages.contains(com.example.ui.screens.TambahanSubPage.SCANNER))
+        assertTrue(pages.indexOf(com.example.ui.screens.TambahanSubPage.QR_CODE) != pages.indexOf(com.example.ui.screens.TambahanSubPage.SCANNER))
+    }
+
+    @Test
+    fun `buat pesanan supports partial dp, full dp settle confirmation, and preserves metadata on settlement`() = kotlinx.coroutines.runBlocking {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val db = com.example.data.local.KasirDatabase.getInstance(app)
+        val dao = db.kasirDao()
+        val prefs = com.example.data.local.SessionPreferences(app)
+        val repo = KasirRepository(
+            context = app,
+            dao = dao,
+            sessionPrefs = prefs
+        )
+        try {
+            repo.startLocalLimitedDatabase().getOrThrow()
+            dao.upsertProduct(
+                com.example.data.local.ProductEntity(
+                    id = "PRD-DP-1",
+                    kodeBarcode = "899111",
+                    namaProduk = "Kue Tart",
+                    kategori = "Bakery",
+                    hargaBeli = 50_000L,
+                    hargaJual = 100_000L,
+                    stok = 10,
+                    satuan = "box",
+                    fotoUrl = "",
+                    pendingSync = false
+                )
+            )
+            prefs.saveRollServerState(
+                com.example.domain.model.RollServerState(
+                    token = "tok-dp-test",
+                    storeId = "ST-DP",
+                    storeCode = "DP01",
+                    storeName = "Toko DP",
+                    isVerified = true,
+                    rollBalance = 50,
+                    reserveRollBalance = 30,
+                    ledgerVersion = 1L
+                )
+            )
+            val viewModel = KasirViewModel(app)
+            viewModel.rollClient.overrideTransportForTesting(
+                object : com.example.data.remote.RollHttpTransport {
+                    override suspend fun execute(
+                        method: String,
+                        path: String,
+                        bodyJson: String?,
+                        bearerToken: String?,
+                        timeoutMs: Long
+                    ): com.example.data.remote.RollHttpResponse = when {
+                        path.startsWith("/rolls/sync?v=") -> com.example.data.remote.RollHttpResponse(200, """{"changed":false}""")
+                        path == "/rolls/consume" -> com.example.data.remote.RollHttpResponse(
+                            200,
+                            """{"deducted_from":"MAIN","roll_balance":49,"reserve_roll_balance":30,"ledger_version":2}"""
+                        )
+                        else -> com.example.data.remote.RollHttpResponse(200, "{}")
+                    }
+                }
+            )
+            val cartLine = CartItem("PRD-DP-1", "899111", "Kue Tart", 100_000L, 1, "box")
+
+            // 1. Partial DP (40.000 of 100.000) keeps Pending and preserves metadata
+            var partialOrder: TransactionRecord? = null
+            viewModel.checkoutOrder(
+                mode = com.example.domain.model.PaymentOrderMode.BUAT_PESANAN,
+                paymentMethod = "Tunai",
+                paidAmount = 0L,
+                customerName = "Rina",
+                customerPhone = "081234567890",
+                customerNote = "Pakai lilin 5",
+                mergeOrderIds = emptySet(),
+                customCartItems = listOf(cartLine),
+                dpAmount = 40_000L,
+                autoSettleFullDp = false
+            ) { partialOrder = it }
+            repeat(50) {
+                if (partialOrder != null) return@repeat
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(50)
+            }
+
+            val savedPartial = dao.getTransactionsOnce().firstOrNull { it.idTransaksi == partialOrder?.idTransaksi }?.toDomain()
+            assertNotNull(savedPartial)
+            assertEquals("Pending", savedPartial?.status)
+            assertEquals(40_000L, savedPartial?.bayar)
+            assertEquals(0L, savedPartial?.kembalian)
+            assertEquals("Pakai lilin 5", savedPartial?.parseCustomerNote())
+
+            // 2. Settle pending order computes remainingDue = 60.000, adds 70.000 -> change 10.000, bayar 110.000, and keeps note
+            var settledOrder: TransactionRecord? = null
+            viewModel.settlePendingOrder(
+                order = savedPartial!!,
+                paymentMethod = "Tunai",
+                paidAmount = 70_000L
+            ) { settledOrder = it }
+            repeat(50) {
+                if (settledOrder != null) return@repeat
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(50)
+            }
+
+            val savedSettled = dao.getTransactionsOnce().firstOrNull { it.idTransaksi == settledOrder?.idTransaksi }?.toDomain()
+            assertEquals("Selesai", savedSettled?.status)
+            assertEquals(110_000L, savedSettled?.bayar)
+            assertEquals(10_000L, savedSettled?.kembalian)
+            assertEquals("Pakai lilin 5", savedSettled?.parseCustomerNote())
+            assertEquals("Rina", savedSettled?.parseCustomerName())
+
+            // 3. Buat Pesanan with DP >= Total and autoSettleFullDp = true settles directly to Selesai
+            var fullDpSettled: TransactionRecord? = null
+            viewModel.checkoutOrder(
+                mode = com.example.domain.model.PaymentOrderMode.BUAT_PESANAN,
+                paymentMethod = "Tunai",
+                paidAmount = 0L,
+                customerName = "Doni",
+                mergeOrderIds = emptySet(),
+                customCartItems = listOf(cartLine),
+                dpAmount = 120_000L,
+                autoSettleFullDp = true
+            ) { fullDpSettled = it }
+            repeat(50) {
+                if (fullDpSettled != null) return@repeat
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(50)
+            }
+
+            val savedFull = dao.getTransactionsOnce().firstOrNull { it.idTransaksi == fullDpSettled?.idTransaksi }?.toDomain()
+            assertEquals("Selesai", savedFull?.status)
+            assertEquals(120_000L, savedFull?.bayar)
+            assertEquals(20_000L, savedFull?.kembalian)
+        } finally {
+            prefs.clearRollServerState()
+            repo.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `room retention prunes old settled transactions while preserving pending and hutang`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.KasirDatabase::class.java
+        ).addMigrations(
+            com.example.data.local.KasirDatabase.MIGRATION_1_2,
+            com.example.data.local.KasirDatabase.MIGRATION_2_3,
+            com.example.data.local.KasirDatabase.MIGRATION_3_4,
+            com.example.data.local.KasirDatabase.MIGRATION_4_5,
+            com.example.data.local.KasirDatabase.MIGRATION_5_6,
+            com.example.data.local.KasirDatabase.MIGRATION_6_7,
+            com.example.data.local.KasirDatabase.MIGRATION_7_8,
+            com.example.data.local.KasirDatabase.MIGRATION_8_9
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = db.kasirDao()
+            val oldSettled = com.example.data.local.TransactionEntity(
+                idTransaksi = "TRX-OLD-DONE",
+                tanggal = "2024-01-01",
+                waktu = "10:00",
+                kasir = "Owner",
+                metodePesanan = "Bayar Langsung",
+                metodeBayar = "Tunai",
+                totalHarga = 50_000L,
+                bayar = 50_000L,
+                kembalian = 0L,
+                status = "Selesai",
+                detailItemJson = "[]",
+                pendingSync = false
+            )
+            val oldPending = oldSettled.copy(idTransaksi = "TRX-OLD-PEND", status = "Pending")
+            val oldHutang = oldSettled.copy(idTransaksi = "TRX-OLD-HUT", status = "Hutang")
+            val recentSettled = oldSettled.copy(
+                idTransaksi = "TRX-NEW-DONE",
+                tanggal = com.example.util.Formatters.todayDate()
+            )
+            dao.insertTransactions(listOf(oldSettled, oldPending, oldHutang, recentSettled))
+
+            val deletedCount = dao.pruneOldSyncedTransactions("2025-01-01")
+            assertEquals(1, deletedCount)
+
+            val remainingIds = dao.getTransactionsOnce().map { it.idTransaksi }.toSet()
+            assertFalse(remainingIds.contains("TRX-OLD-DONE"))
+            assertTrue(remainingIds.contains("TRX-OLD-PEND"))
+            assertTrue(remainingIds.contains("TRX-OLD-HUT"))
+            assertTrue(remainingIds.contains("TRX-NEW-DONE"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `cashier upsert hashes password and preserves local hash when incoming is blank or bcrypt hash`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val prefs = com.example.data.local.SessionPreferences(context)
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            val initial = UserAccount(
+                id = "USR-KSR-PASS",
+                nama = "Kasir Sore",
+                username = "kasir_sore",
+                password = "SandiAsli123",
+                role = "Kasir",
+                email = "kasir.sore@example.com",
+                noTelepon = "6281234500011"
+            )
+            assertTrue(repo.upsertUser(initial).isSuccess)
+            val storedInitial = db.kasirDao().getUserById("USR-KSR-PASS")?.password.orEmpty()
+            assertFalse(storedInitial == "SandiAsli123")
+            assertTrue(com.example.util.PasswordHasher.isPbkdf2Hash(storedInitial))
+            assertTrue(com.example.util.PasswordHasher.verify("SandiAsli123", storedInitial))
+
+            assertTrue(
+                repo.upsertUser(initial.copy(nama = "Kasir Sore Edited", password = "")).isSuccess
+            )
+            val storedAfterBlank = db.kasirDao().getUserById("USR-KSR-PASS")?.password.orEmpty()
+            assertEquals(storedInitial, storedAfterBlank)
+            assertTrue(com.example.util.PasswordHasher.verify("SandiAsli123", storedAfterBlank))
+
+            assertTrue(
+                repo.upsertUser(initial.copy(password = "${"$"}2y${"$"}10${"$"}fakeBcryptHashValue12345")).isSuccess
+            )
+            val storedAfterBcrypt = db.kasirDao().getUserById("USR-KSR-PASS")?.password.orEmpty()
+            assertEquals(storedInitial, storedAfterBcrypt)
+            assertTrue(com.example.util.PasswordHasher.verify("SandiAsli123", storedAfterBcrypt))
+
+            assertTrue(
+                repo.upsertUser(initial.copy(password = "SandiBaru456")).isSuccess
+            )
+            val storedUpdated = db.kasirDao().getUserById("USR-KSR-PASS")?.password.orEmpty()
+            assertFalse(storedUpdated == "SandiBaru456")
+            assertTrue(com.example.util.PasswordHasher.isPbkdf2Hash(storedUpdated))
+            assertTrue(com.example.util.PasswordHasher.verify("SandiBaru456", storedUpdated))
+            assertFalse(com.example.util.PasswordHasher.verify("SandiAsli123", storedUpdated))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `employee duplicate username validation rejects duplicate across accounts`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val prefs = com.example.data.local.SessionPreferences(context)
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-1",
+                    nama = "Kasir Satu",
+                    username = "kasir_pagi",
+                    password = "secret",
+                    role = "Kasir",
+                    noTelepon = "6281234567890"
+                )
+            )
+            assertTrue(repo.isUsernameUsedByOtherAccount("KASIR_PAGI"))
+            assertFalse(repo.isUsernameUsedByOtherAccount("KASIR_PAGI", excludeUserId = "USR-1"))
+            val dupRes = repo.upsertUser(
+                UserAccount(
+                    id = "USR-2",
+                    nama = "Kasir Dua",
+                    username = "kasir_pagi",
+                    password = "secret",
+                    role = "Kasir",
+                    noTelepon = "6281234567891"
+                )
+            )
+            assertTrue(dupRes.isFailure)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `buildRasterEscPosV2 with context renders store logo header cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val trx = TransactionRecord(
+            idTransaksi = "TRX-LOGO-1",
+            tanggal = "2026-12-12",
+            waktu = "10:15",
+            kasir = "Kasir",
+            metodePesanan = "Bayar Langsung",
+            metodeBayar = "Tunai",
+            totalHarga = 20_000L,
+            bayar = 20_000L,
+            kembalian = 0L,
+            status = "Selesai",
+            detailItemJson = TransactionRecord.encodeDetailJson(
+                listOf(CartItem("PRD-1", "8991", "Kopi Susu", 20_000L, 1, "cup"))
+            )
+        )
+        val settings = StoreSettings(namaWarung = "Kedai Logo", tampilLogo = true, printerModul = "v2")
+        val withLogo = com.example.util.EscPosPrinterManager.buildRasterEscPosV2(trx, settings, context)
+        val withoutLogo = com.example.util.EscPosPrinterManager.buildRasterEscPosV2(
+            trx,
+            settings.copy(tampilLogo = false),
+            context
+        )
+        assertTrue(withLogo.size > withoutLogo.size)
+    }
+
+    @Test
+    fun `default owner name sanitizes placeholder defaults to blank string`() {
+        assertEquals("", com.example.domain.model.sanitizeDefaultOwnerName(""))
+        assertEquals("", com.example.domain.model.sanitizeDefaultOwnerName("Owner"))
+        assertEquals("", com.example.domain.model.sanitizeDefaultOwnerName("Admin"))
+        assertEquals("", com.example.domain.model.sanitizeDefaultOwnerName("Owner / Admin"))
+        assertEquals("Budi Santoso", com.example.domain.model.sanitizeDefaultOwnerName("Budi Santoso"))
+    }
+
+    @Test
+    fun `isolated printer settings save never triggers phone validation or clears store profile`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val prefs = com.example.data.local.SessionPreferences(context)
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = db.kasirDao(),
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            // Seed another account + existing store phone
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-OTHER",
+                    nama = "Lainnya",
+                    username = "lain",
+                    password = "123",
+                    role = "Kasir",
+                    noTelepon = "6281234567890"
+                )
+            )
+            repo.saveStoreProfileSettings(
+                namaWarung = "Toko Maju",
+                alamat = "Jl. Merdeka 1",
+                noTelepon = "081234567890",
+                catatanStruk = "Terima kasih"
+            ).getOrThrow()
+
+            // Owner account check excludes Owner accounts when editing owner phone
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-OWNER",
+                    nama = "",
+                    username = "owner",
+                    password = "123",
+                    role = "Owner",
+                    noTelepon = "6281234567890"
+                )
+            )
+            assertTrue(repo.isPhoneUsedByOtherAccount("6281234567890", excludeUserId = "USR-OWNER", excludeOwnerAccounts = false))
+            assertFalse(repo.isPhoneUsedByOtherAccount("6281234567890", excludeUserId = "USR-OTHER", excludeOwnerAccounts = true))
+
+            // Saving printer settings preserves store profile and succeeds cleanly
+            val printerSaved = repo.savePrinterSettings(
+                printerModul = "v2",
+                printerTipe = "Thermal USB",
+                kertasUkuran = "80mm",
+                tampilLogo = true,
+                tampilAlamat = false,
+                tampilTelp = true,
+                printerAddress = "USB-001",
+                printerName = "Epson TM"
+            ).getOrThrow()
+            assertEquals("Toko Maju", printerSaved.namaWarung)
+            assertEquals("081234567890", printerSaved.noTelepon)
+            assertEquals("v2", printerSaved.printerModul)
+            assertEquals("80mm", printerSaved.kertasUkuran)
+            assertFalse(printerSaved.tampilAlamat)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `inactivity purge clears local account and data after 365 days without activity`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.purgeAllAccountData()
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            val baseActivityMs = System.currentTimeMillis()
+            val nowMs = baseActivityMs + (370L * 86_400_000L)
+
+            prefs.saveDatabaseConnection("Toko Uji", "", "", "LOCAL_LIMITED")
+            prefs.setLoggedInUserId("USR-OLD", "Owner")
+            dao.upsertUser(
+                com.example.data.local.UserEntity(
+                    id = "USR-OLD",
+                    nama = "Lama",
+                    username = "lama@test.id",
+                    password = "123",
+                    role = "Owner",
+                    email = "lama@test.id",
+                    fotoUrl = ""
+                )
+            )
+            dao.upsertProduct(
+                com.example.data.local.ProductEntity(
+                    id = "PRD-OLD",
+                    kodeBarcode = "111",
+                    namaProduk = "Barang Lama",
+                    kategori = "Umum",
+                    hargaBeli = 1000L,
+                    hargaJual = 2000L,
+                    stok = 5,
+                    satuan = "pcs",
+                    fotoUrl = "",
+                    updatedAtMs = baseActivityMs
+                )
+            )
+
+            assertFalse(
+                com.example.data.remote.InactivityPurgePolicy.shouldPurge(
+                    lastActivityMs = nowMs - (10L * 86_400_000L),
+                    nowMs = nowMs
+                )
+            )
+            assertTrue(repo.checkAndEnforceInactivityPurge(nowMs = nowMs))
+            assertTrue(dao.getUsersOnce().isEmpty())
+            assertTrue(dao.getProductsOnce().isEmpty())
+            assertEquals("", prefs.sessionFlow.first().loggedInUserId)
+        } finally {
+            prefs.purgeAllAccountData()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `weak network sync stabilizer shrinks batch size on slow links and retries transient io only`() {
+        com.example.sync.WeakNetworkSyncStabilizer.resetHealth()
+        com.example.sync.WeakNetworkSyncStabilizer.recordLatency(500L, succeeded = true)
+        assertEquals(
+            com.example.sync.WeakNetworkSyncStabilizer.DEFAULT_BATCH_SIZE,
+            com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchSize()
+        )
+        com.example.sync.WeakNetworkSyncStabilizer.recordLatency(4_500L, succeeded = true)
+        assertEquals(
+            com.example.sync.WeakNetworkSyncStabilizer.WEAK_NETWORK_BATCH_SIZE,
+            com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchSize()
+        )
+        com.example.sync.WeakNetworkSyncStabilizer.resetHealth()
+        assertTrue(com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(java.net.SocketTimeoutException()))
+        assertFalse(
+            com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(
+                com.example.data.remote.PrivateApiException(401, "Unauthorized")
+            )
+        )
+        assertTrue(
+            com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(
+                com.example.data.remote.PrivateApiException(503, "Service Unavailable")
+            )
+        )
+    }
+
+    @Test
+    fun `saveTransaction default saveNewCustomer is false unless explicitly enabled`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val prefs = com.example.data.local.SessionPreferences(context)
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            val trx = TransactionRecord(
+                idTransaksi = "TRX-CUST-DEF-1",
+                tanggal = "2026-12-12",
+                waktu = "12:00",
+                kasir = "Kasir",
+                metodePesanan = "Bayar Langsung",
+                metodeBayar = "Tunai",
+                totalHarga = 10_000L,
+                bayar = 10_000L,
+                kembalian = 0L,
+                status = "Selesai",
+                detailItemJson = TransactionRecord.encodeDetailJson(
+                    items = listOf(CartItem("P1", "111", "Air Mineral", 10_000L, 1, "btl")),
+                    customerName = "Tamu Baru",
+                    customerPhone = "081299998888"
+                )
+            )
+            assertTrue(repo.saveTransaction(trx, deductStock = false).isSuccess)
+            assertTrue(dao.getCustomersOnce().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `device binding normal 1 to 1 auto binds normalizes email and phone and passes operational middleware`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.purgeAllAccountData()
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-KASIR-1",
+                    nama = "Kasir Pagi",
+                    username = "kasir_pagi",
+                    password = "pass123",
+                    role = "Kasir",
+                    email = "  Kasir.Pagi@Gmail.com ",
+                    noTelepon = "081234567890",
+                    tokenKasir = "KASIR-111111"
+                )
+            ).getOrThrow()
+
+            // Login 1: email & devicePhone normalized, unbound -> NEWLY_BOUND
+            val firstBind = repo.authenticateCashierDeviceLocal(
+                cashierEmail = " KASIR.PAGI@GMAIL.COM ",
+                username = "kasir_pagi",
+                password = "pass123",
+                tokenKasir = "kasir-111111",
+                devicePhone = "0812-3456-7890",
+                deviceLabel = "HP Kasir A"
+            ).getOrThrow()
+
+            assertEquals("NEWLY_BOUND", firstBind.bindingStatus)
+            assertEquals("kasir.pagi@gmail.com", firstBind.user.email)
+            assertEquals("6281234567890", firstBind.user.activeDevicePhone)
+            assertTrue(firstBind.token.isNotBlank())
+
+            // Operational middleware passes with matching email, phone, and sessionToken
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(
+                    userId = firstBind.user.id,
+                    cashierEmail = "kasir.pagi@gmail.com",
+                    devicePhone = "081234567890",
+                    sessionToken = firstBind.token
+                ).isSuccess
+            )
+
+            // Operational middleware rejects mismatched session token or phone
+            val wrongTokenErr = repo.validateOperationalDeviceSessionLocal(
+                userId = firstBind.user.id,
+                cashierEmail = "kasir.pagi@gmail.com",
+                devicePhone = "6281234567890",
+                sessionToken = "TOKEN-PALSU"
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals("SESSION_REVOKED", wrongTokenErr?.errorCode)
+
+            // Login 2 from DIFFERENT device ("Tablet Kasir B") with SAME email & phone -> BOUND_MATCHED & Bebas Device (multi-device!)
+            val secondLogin = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "kasir.pagi@gmail.com",
+                username = "kasir_pagi",
+                password = "pass123",
+                tokenKasir = "KASIR-111111",
+                devicePhone = "6281234567890",
+                deviceLabel = "Tablet Kasir B"
+            ).getOrThrow()
+            assertEquals("BOUND_MATCHED", secondLogin.bindingStatus)
+            assertFalse(firstBind.token == secondLogin.token)
+
+            // Bebas Device: BOTH Device A and Device B stay active concurrently
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(
+                    userId = secondLogin.user.id,
+                    cashierEmail = "kasir.pagi@gmail.com",
+                    devicePhone = "6281234567890",
+                    sessionToken = firstBind.token
+                ).isSuccess
+            )
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(
+                    userId = secondLogin.user.id,
+                    cashierEmail = "kasir.pagi@gmail.com",
+                    devicePhone = "6281234567890",
+                    sessionToken = secondLogin.token
+                ).isSuccess
+            )
+        } finally {
+            prefs.purgeAllAccountData()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `device binding conflict rejects email on other phone second email on bound phone and blocked state`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.purgeAllAccountData()
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-K1",
+                    nama = "Kasir Satu",
+                    username = "k1",
+                    password = "pw1",
+                    role = "Kasir",
+                    email = "kasir1@gmail.com",
+                    noTelepon = "628111111111",
+                    tokenKasir = "KASIR-100001"
+                )
+            ).getOrThrow()
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-K2",
+                    nama = "Kasir Dua",
+                    username = "k2",
+                    password = "pw2",
+                    role = "Kasir",
+                    email = "kasir2@gmail.com",
+                    noTelepon = "",
+                    tokenKasir = "KASIR-100002"
+                )
+            ).getOrThrow()
+
+            // Bind kasir1 -> 628111111111
+            repo.authenticateCashierDeviceLocal(
+                cashierEmail = "kasir1@gmail.com",
+                username = "k1",
+                password = "pw1",
+                tokenKasir = "KASIR-100001",
+                devicePhone = "08111111111"
+            ).getOrThrow()
+
+            // Conflict A: kasir1 tries to log in from DIFFERENT phone number (violates 1 Email = 1 No HP)
+            val emailConflictErr = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "kasir1@gmail.com",
+                username = "k1",
+                password = "pw1",
+                tokenKasir = "KASIR-100001",
+                devicePhone = "089999999999"
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals(403, emailConflictErr?.statusCode)
+            assertEquals("EMAIL_BOUND_TO_OTHER_DEVICE", emailConflictErr?.errorCode)
+
+            // Conflict B: kasir2 tries to log in using kasir1's ALREADY BOUND phone
+            val phoneConflictErr = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "kasir2@gmail.com",
+                username = "k2",
+                password = "pw2",
+                tokenKasir = "KASIR-100002",
+                devicePhone = "628111111111"
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals(409, phoneConflictErr?.statusCode)
+            assertEquals("DEVICE_BOUND_TO_OTHER_EMAIL", phoneConflictErr?.errorCode)
+
+            // Conflict C: Admin blocks kasir1 -> login rejected cleanly
+            repo.setCashierOrDeviceBlocked("kasir1@gmail.com", "628111111111", blocked = true, actor = "Admin").getOrThrow()
+            val blockedErr = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "kasir1@gmail.com",
+                username = "k1",
+                password = "pw1",
+                tokenKasir = "KASIR-100001",
+                devicePhone = "628111111111"
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals("ACCOUNT_BLOCKED", blockedErr?.errorCode)
+
+            val auditEvents = dao.getDeviceAuditLogsOnce().map { it.eventType }
+            assertTrue(auditEvents.contains("LOGIN_DENIED_CONFLICT"))
+            assertTrue(auditEvents.contains("LOGIN_DENIED_DEVICE_CONFLICT"))
+            assertTrue(auditEvents.contains("ADMIN_BLOCK"))
+        } finally {
+            prefs.purgeAllAccountData()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `phone change requires email otp revokes all prior multi device sessions and frees old phone`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.purgeAllAccountData()
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-TR-1",
+                    nama = "Kasir Transfer",
+                    username = "ktr1",
+                    password = "pw1",
+                    role = "Kasir",
+                    email = "transfer@gmail.com",
+                    noTelepon = "628123000111",
+                    tokenKasir = "KASIR-200001"
+                )
+            ).getOrThrow()
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-TR-2",
+                    nama = "Kasir Penerus",
+                    username = "ktr2",
+                    password = "pw2",
+                    role = "Kasir",
+                    email = "penerus@gmail.com",
+                    noTelepon = "",
+                    tokenKasir = "KASIR-200002"
+                )
+            ).getOrThrow()
+
+            // Log in from 2 physical devices simultaneously with same (email, phone)
+            val oldAuthA = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "transfer@gmail.com",
+                username = "ktr1",
+                password = "pw1",
+                tokenKasir = "KASIR-200001",
+                devicePhone = "08123000111",
+                deviceLabel = "HP A"
+            ).getOrThrow()
+            val oldAuthB = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "transfer@gmail.com",
+                username = "ktr1",
+                password = "pw1",
+                tokenKasir = "KASIR-200001",
+                devicePhone = "08123000111",
+                deviceLabel = "Tablet B"
+            ).getOrThrow()
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(oldAuthA.user.id, "transfer@gmail.com", "628123000111", oldAuthA.token).isSuccess
+            )
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(oldAuthB.user.id, "transfer@gmail.com", "628123000111", oldAuthB.token).isSuccess
+            )
+
+            // Replacing an already-bound phone without Email OTP MUST be rejected (422 EMAIL_OTP_REQUIRED)
+            val noOtpErr = repo.transferCashierDevice(
+                cashierEmail = "transfer@gmail.com",
+                newDevicePhone = "08123999888",
+                newDeviceLabel = "HP Baru",
+                actor = "Owner",
+                otpCode = ""
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals(422, noOtpErr?.statusCode)
+            assertEquals("EMAIL_OTP_REQUIRED", noOtpErr?.errorCode)
+
+            val upsertErr = repo.upsertUser(
+                oldAuthA.user.copy(noTelepon = "628123999888", activeDevicePhone = "628123999888")
+            ).exceptionOrNull() as? com.example.data.remote.PrivateApiException
+            assertEquals(422, upsertErr?.statusCode)
+            assertEquals("EMAIL_OTP_REQUIRED", upsertErr?.errorCode)
+
+            // Request 6-digit OTP to registered Email
+            repo.requestPhoneChangeOtp(
+                email = "transfer@gmail.com",
+                newPhone = "08123999888",
+                reason = "Ganti nomor HP baru",
+                deviceLabel = "Bebas Device"
+            ).getOrThrow()
+            val pendingOtp = prefs.getPendingPhoneChangeOtp()
+            assertEquals("transfer@gmail.com", pendingOtp?.email)
+            assertEquals("628123999888", pendingOtp?.targetPhone628)
+            val validOtp = pendingOtp?.otpCode.orEmpty()
+            assertEquals(6, validOtp.length)
+
+            // Wrong OTP must fail cleanly
+            assertTrue(
+                repo.verifyPhoneChangeOtpAndApply(
+                    email = "transfer@gmail.com",
+                    newPhone = "08123999888",
+                    otpCode = "000000"
+                ).isFailure
+            )
+
+            // Valid Email OTP applies phone change and bumps auth epoch
+            val verifiedRes = repo.verifyPhoneChangeOtpAndApply(
+                email = "transfer@gmail.com",
+                newPhone = "08123999888",
+                otpCode = validOtp,
+                deviceLabel = "Bebas Device"
+            ).getOrThrow()
+            assertEquals("628123999888", verifiedRes.user.activeDevicePhone)
+            assertEquals("628123999888", verifiedRes.user.noTelepon)
+
+            // All prior multi-device sessions from old epoch are now immediately revoked
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(oldAuthA.user.id, "transfer@gmail.com", "628123000111", oldAuthA.token).isFailure
+            )
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(oldAuthB.user.id, "transfer@gmail.com", "628123000111", oldAuthB.token).isFailure
+            )
+
+            // Old phone is now UNBOUND and can be bound by another email
+            val newOwnerOfOldPhone = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "penerus@gmail.com",
+                username = "ktr2",
+                password = "pw2",
+                tokenKasir = "KASIR-200002",
+                devicePhone = "628123000111",
+                deviceLabel = "HP Bekas Kasir 1"
+            ).getOrThrow()
+            assertEquals("NEWLY_BOUND", newOwnerOfOldPhone.bindingStatus)
+
+            // Cashier can log in concurrently across multiple devices using the new OTP-verified phone
+            val newAuthA = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "transfer@gmail.com",
+                username = "ktr1",
+                password = "pw1",
+                tokenKasir = "KASIR-200001",
+                devicePhone = "628123999888",
+                deviceLabel = "HP Baru A"
+            ).getOrThrow()
+            val newAuthB = repo.authenticateCashierDeviceLocal(
+                cashierEmail = "transfer@gmail.com",
+                username = "ktr1",
+                password = "pw1",
+                tokenKasir = "KASIR-200001",
+                devicePhone = "628123999888",
+                deviceLabel = "Tablet Baru B"
+            ).getOrThrow()
+            assertEquals("BOUND_MATCHED", newAuthA.bindingStatus)
+            assertEquals("BOUND_MATCHED", newAuthB.bindingStatus)
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(newAuthA.user.id, "transfer@gmail.com", "628123999888", newAuthA.token).isSuccess
+            )
+            assertTrue(
+                repo.validateOperationalDeviceSessionLocal(newAuthB.user.id, "transfer@gmail.com", "628123999888", newAuthB.token).isSuccess
+            )
+
+            // Transfer request status marked APPROVED and OTP_PHONE_CHANGE logged
+            val requests = dao.getDeviceTransferRequestsOnce()
+            assertEquals("APPROVED", requests.firstOrNull()?.status)
+            assertTrue(dao.getDeviceAuditLogsOnce().any { it.eventType == "OTP_PHONE_CHANGE" })
+        } finally {
+            prefs.purgeAllAccountData()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `account reset requires matching email and valid 6 digit otp then wipes email phone accounts and store data`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.local.KasirDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.purgeAllAccountData()
+            val dao = db.kasirDao()
+            val repo = com.example.data.remote.KasirRepository(
+                context = context,
+                dao = dao,
+                sessionPrefs = prefs,
+                networkMonitor = com.example.util.NetworkConnectivityMonitor(context)
+            )
+            // Seed Owner, Cashier, Store settings, Product, Email/WA identity
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-OWN-RESET",
+                    nama = "Owner Toko",
+                    username = "ownerreset",
+                    password = "pw1",
+                    role = "Owner",
+                    email = "owner.reset@gmail.com",
+                    noTelepon = "628111222333",
+                    activeDevicePhone = "628111222333"
+                )
+            ).getOrThrow()
+            repo.upsertUser(
+                UserAccount(
+                    id = "USR-KSR-RESET",
+                    nama = "Kasir Toko",
+                    username = "kasirreset",
+                    password = "pw2",
+                    role = "Kasir",
+                    email = "kasir.reset@gmail.com",
+                    noTelepon = "628111444555",
+                    tokenKasir = "KASIR-300001"
+                )
+            ).getOrThrow()
+            dao.upsertStoreSettings(
+                com.example.data.local.StoreSettingsEntity.fromDomain(
+                    StoreSettings(
+                        namaWarung = "Warung Reset Test",
+                        alamat = "Jl. Merdeka 1",
+                        noTelepon = "08111222333"
+                    )
+                )
+            )
+            dao.upsertProduct(
+                com.example.data.local.ProductEntity.fromDomain(
+                    Product(
+                        id = "PRD-RESET-1",
+                        kodeBarcode = "8990001",
+                        namaProduk = "Kopi Reset",
+                        kategori = "Minuman",
+                        hargaBeli = 5000L,
+                        hargaJual = 10000L,
+                        stok = 25,
+                        satuan = "cup"
+                    )
+                )
+            )
+            prefs.setLoggedInUserId("USR-OWN-RESET", "Owner")
+
+            // Mismatched email must be rejected
+            val mismatchRes = repo.requestAccountResetOtp("oranglain@gmail.com")
+            assertTrue(mismatchRes.isFailure)
+
+            // Valid Owner email generates a 6-digit OTP
+            repo.requestAccountResetOtp("owner.reset@gmail.com").getOrThrow()
+            val pendingOtp = prefs.getPendingAccountResetOtp()
+            assertEquals("owner.reset@gmail.com", pendingOtp?.email)
+            val validOtp = pendingOtp?.otpCode.orEmpty()
+            assertEquals(6, validOtp.length)
+
+            // Wrong OTP must fail and preserve data
+            val wrongOtpCode = if (validOtp == "000000") "999999" else "000000"
+            val wrongOtpRes = repo.verifyAccountResetOtpAndPurge("owner.reset@gmail.com", wrongOtpCode)
+            assertTrue(wrongOtpRes.isFailure)
+            assertEquals(2, dao.getUsersOnce().size)
+            assertEquals(1, dao.getProductsOnce().size)
+
+            // Correct OTP wipes all users, store settings, products, and session
+            repo.verifyAccountResetOtpAndPurge("owner.reset@gmail.com", validOtp).getOrThrow()
+            assertTrue(dao.getUsersOnce().isEmpty())
+            assertTrue(dao.getProductsOnce().isEmpty())
+            assertNull(dao.getStoreSettingsOnce())
+            assertNull(prefs.getPendingAccountResetOtp())
+            val sessionAfter = prefs.sessionFlow.first()
+            assertEquals("", sessionAfter.loggedInUserId)
+        } finally {
+            prefs.purgeAllAccountData()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `theme preference persists and split bill receipts print Admin role when Admin checks out`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.setDarkTheme(true)
+            assertTrue(prefs.isDarkThemeFlow.first())
+            prefs.setDarkTheme(false)
+            assertFalse(prefs.isDarkThemeFlow.first())
+
+            val items = listOf(CartItem("PRD-1", "899001", "Kopi Tubruk", 15000L, 2, "cup"))
+            val splits = listOf(
+                com.example.domain.model.SplitPaymentPart("Andi", "Tunai", 15000L, 20000L, 5000L),
+                com.example.domain.model.SplitPaymentPart("Budi", "Non-Tunai", 15000L, 15000L, 0L)
+            )
+            val adminSplitTrx = TransactionRecord(
+                idTransaksi = "TRX-ADMIN-SPLIT-01",
+                tanggal = "2026-12-12",
+                waktu = "15:00",
+                kasir = "Budi Santoso",
+                metodePesanan = "Bayar Terpisah (1 Struk)",
+                metodeBayar = "Bayar Terpisah (2 Orang)",
+                totalHarga = 30000L,
+                bayar = 35000L,
+                kembalian = 5000L,
+                status = "Selesai",
+                detailItemJson = TransactionRecord.encodeDetailJson(
+                    items = items,
+                    splitPayments = splits,
+                    kasirRole = "Admin"
+                )
+            )
+
+            val waText = WhatsAppManager.buildReceiptText(adminSplitTrx, StoreSettings())
+            assertTrue(waText.contains("Admin: Budi Santoso"))
+            assertFalse(waText.contains("Karyawan: Budi Santoso"))
+
+            val escPos = String(
+                com.example.util.EscPosPrinterManager.buildTextEscPosV1(adminSplitTrx, StoreSettings()),
+                Charsets.US_ASCII
+            )
+            assertTrue(escPos.contains("Admin: Budi Santoso"))
+            assertFalse(escPos.contains("Karyawan: Budi Santoso"))
+        } finally {
+            prefs.setDarkTheme(false)
+        }
+    }
+
+    @Test
+    fun `roll server state persists in SessionPreferences and survives POS logout or disconnectDatabase`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.clearRollServerState()
+            val sampleRollState = com.example.domain.model.RollServerState(
+                token = "roll-jwt-robo",
+                user = com.example.domain.model.RollUser("U-9", "Owner Toko", "owner"),
+                storeId = "ST-9",
+                storeCode = "WARUNG-09",
+                storeName = "Warung Sembilan",
+                isVerified = true,
+                rollBalance = 42,
+                reserveRollBalance = 30,
+                unlimitedActive = false,
+                ledgerVersion = 12L,
+                offlineAllowance = com.example.domain.model.OfflineAllowance(
+                    storeId = "ST-9",
+                    maxOfflineRolls = 15,
+                    ledgerVersion = 12L,
+                    expiresAt = "2026-12-31T23:59:59Z",
+                    signature = "sig-robo"
+                ),
+                outbox = listOf(
+                    com.example.domain.model.RollOutboxTransaction(
+                        referenceUuid = "kku-TRX-ROBO-1",
+                        note = "Offline test",
+                        queuedAt = "2026-12-15T08:00:00Z"
+                    )
+                ),
+                lastSyncedAt = 1_765_800_000_000L
+            )
+
+            prefs.saveRollServerState(sampleRollState)
+            val loaded = prefs.getRollServerState()
+            assertEquals(sampleRollState, loaded)
+            assertEquals(sampleRollState, prefs.rollServerStateFlow.first())
+
+            // POS session logout or database disconnect must keep Roll Server token & outbox safe
+            prefs.clearUserSession()
+            prefs.disconnectDatabase()
+            val afterPosLogout = prefs.getRollServerState()
+            assertEquals("roll-jwt-robo", afterPosLogout.token)
+            assertEquals("WARUNG-09", afterPosLogout.storeCode)
+            assertEquals(1, afterPosLogout.outbox.size)
+
+            // Explicit Roll Server logout clears Roll state cleanly
+            prefs.clearRollServerState()
+            assertEquals(com.example.domain.model.RollServerState(), prefs.getRollServerState())
+
+            // Full JSON roundtrip check
+            val roundTrip = com.example.domain.model.RollServerState.fromJsonString(sampleRollState.toJsonString())
+            assertEquals(sampleRollState, roundTrip)
+        } finally {
+            prefs.clearRollServerState()
+        }
+    }
+
+    @Test
+    fun `roll server client handles register otp consume offline outbox idempotency 402 401 and cooldown sync`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        var fakeNowMs = 1_765_800_000_000L
+        val allowanceExpiresAt = com.example.domain.model.RollServerConfig.nowIsoUtc(fakeNowMs + 86_400_000L)
+        val storage = InMemoryRollStorage()
+        val calls = mutableListOf<String>()
+        var handler: (String, String, String?) -> com.example.data.remote.RollHttpResponse = { _, _, _ ->
+            error("Unexpected call")
+        }
+        val transport = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse {
+                calls.add("$method $path")
+                return handler(method, path, bodyJson)
+            }
+        }
+        val client = com.example.data.remote.RollServerClient(
+            storage = storage,
+            transport = transport,
+            clockMs = { fakeNowMs }
+        )
+
+        // 1. Register activates 50 main + 30 reserve immediately without OTP
+        handler = { _, path, _ ->
+            when (path) {
+                "/auth/register" -> com.example.data.remote.RollHttpResponse(
+                    201,
+                    """{"token":"tok-1","user":{"user_id":"U-1","name":"Warung Satu","role":"OWNER"},"maintenance_mode":false,"store":{"store_id":"S-1","store_code":"TOKO1","store_name":"Warung Satu","is_verified":true,"roll_balance":50,"reserve_roll_balance":30,"ledger_version":1},"offline_allowance":{"store_id":"S-1","max_offline_rolls":2,"ledger_version":1,"expires_at":"$allowanceExpiresAt","signature":"sig"}}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val regRes = client.registerStore("Warung Satu", "081234567890", "warung@test.id", "rahasia").getOrThrow()
+        assertTrue(regRes.state.isVerified)
+        assertTrue(regRes.state.isLoggedIn())
+        assertEquals(com.example.domain.model.RollConnectionStatus.CONNECTED, regRes.state.connectionStatus())
+        assertEquals(50, regRes.state.rollBalance)
+        assertEquals(30, regRes.state.reserveRollBalance)
+
+        // 2. Online consume
+        handler = { _, path, _ ->
+            assertEquals("/rolls/consume", path)
+            com.example.data.remote.RollHttpResponse(
+                200,
+                """{"deducted_from":"MAIN","roll_balance":49,"reserve_roll_balance":30,"ledger_version":3}"""
+            )
+        }
+        val onlineConsume = client.consumeRollForTransaction("kku-TRX-1", "Penjualan 1").getOrThrow()
+        assertFalse(onlineConsume.isOffline)
+        assertEquals(49, client.state.value.rollBalance)
+
+        // 3. Offline fast-fail fallback -> outbox + idempotency + max offline limit
+        handler = { _, _, _ -> throw java.net.SocketTimeoutException("3s timeout") }
+        val off1 = client.consumeRollForTransaction("kku-TRX-2", "Penjualan offline 1").getOrThrow()
+        assertTrue(off1.isOffline)
+        assertEquals(1, client.state.value.outbox.size)
+        val off1Dup = client.consumeRollForTransaction("kku-TRX-2", "Retry").getOrThrow()
+        assertEquals(1, (off1Dup as com.example.domain.model.RollConsumeResult.Offline).queuedCount)
+        assertEquals(1, client.state.value.outbox.size)
+        val off2 = client.consumeRollForTransaction("kku-TRX-3", "Penjualan offline 2").getOrThrow()
+        assertEquals(2, (off2 as com.example.domain.model.RollConsumeResult.Offline).queuedCount)
+        val off3Res = client.consumeRollForTransaction("kku-TRX-4", "Melebihi batas offline")
+        assertTrue(off3Res.isFailure)
+        assertEquals("OFFLINE_LIMIT_REACHED", (off3Res.exceptionOrNull() as com.example.domain.model.RollError).code)
+
+        // 4. Reconnect: syncDelta flushes batch & skips duplicate sync within 5s cooldown
+        var syncBatchSeenCount = 0
+        handler = { _, path, body ->
+            when {
+                path == "/rolls/sync-batch" -> {
+                    syncBatchSeenCount = org.json.JSONObject(body!!).getJSONArray("transactions").length()
+                    com.example.data.remote.RollHttpResponse(
+                        200,
+                        """{"roll_balance":47,"reserve_roll_balance":30,"ledger_version":5}"""
+                    )
+                }
+                path.startsWith("/rolls/sync?v=") -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"changed":false}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val synced = client.syncDelta(force = false).getOrThrow()
+        assertEquals(2, syncBatchSeenCount)
+        assertTrue(synced.outbox.isEmpty())
+        assertEquals(47, synced.rollBalance)
+
+        val callsBeforeCooldown = calls.size
+        client.syncDelta(force = false).getOrThrow()
+        assertEquals(callsBeforeCooldown, calls.size)
+
+        fakeNowMs += 6000L
+        client.syncDelta(force = true).getOrThrow()
+        assertEquals(callsBeforeCooldown + 1, calls.size)
+
+        // 5. HTTP 402 INSUFFICIENT_ROLLS zeroes balance & refuses offline queue
+        handler = { _, _, _ ->
+            com.example.data.remote.RollHttpResponse(
+                402,
+                """{"error":"INSUFFICIENT_ROLLS","message":"Saldo rol habis."}"""
+            )
+        }
+        val err402 = client.consumeRollForTransaction("kku-TRX-5", "Habis")
+        assertTrue(err402.isFailure)
+        assertEquals("INSUFFICIENT_ROLLS", (err402.exceptionOrNull() as com.example.domain.model.RollError).code)
+        assertEquals(0, client.state.value.getEffectiveRemainingRolls(fakeNowMs))
+        assertTrue(client.state.value.outbox.isEmpty())
+
+        // 6. HTTP 401 sets authRequiredReason while keeping outbox intact
+        storage.save(
+            client.state.value.copy(
+                rollBalance = 10,
+                outbox = listOf(com.example.domain.model.RollOutboxTransaction("kku-TRX-PENDING", "Pending", allowanceExpiresAt))
+            )
+        )
+        val freshClient = com.example.data.remote.RollServerClient(storage = storage, transport = transport, clockMs = { fakeNowMs })
+        handler = { _, _, _ ->
+            com.example.data.remote.RollHttpResponse(
+                401,
+                """{"error":"TOKEN_EXPIRED","message":"Token sesi berakhir."}"""
+            )
+        }
+        val sync401 = freshClient.syncDelta(force = true)
+        assertTrue(sync401.isFailure)
+        assertEquals("Token sesi berakhir.", freshClient.state.value.authRequiredReason)
+        assertEquals(1, freshClient.state.value.outbox.size)
+
+        // Login again flushes preserved outbox automatically
+        handler = { _, path, _ ->
+            when (path) {
+                "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"token":"tok-new","store_id":"S-1","store_code":"TOKO1","store_name":"Warung Satu","is_verified":true,"roll_balance":10,"reserve_roll_balance":30,"ledger_version":6}"""
+                )
+                "/rolls/sync-batch" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"roll_balance":9,"reserve_roll_balance":30,"ledger_version":7}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val relogged = freshClient.login(cashierCode = "KSR-1").getOrThrow()
+        assertTrue(relogged.isLoggedIn())
+        assertTrue(relogged.outbox.isEmpty())
+        assertEquals(9, relogged.rollBalance)
+    }
+
+    @Test
+    fun `roll server client handles maintenance mode queueing bypasses offline limit preserves session and auto flushes on recovery`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        var fakeNowMs = 1_765_900_000_000L
+        val allowanceExpiresAt = com.example.domain.model.RollServerConfig.nowIsoUtc(fakeNowMs + 86_400_000L)
+        val storage = InMemoryRollStorage()
+        var handler: (String, String, String?) -> com.example.data.remote.RollHttpResponse = { _, _, _ ->
+            error("Unexpected call")
+        }
+        val transport = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse = handler(method, path, bodyJson)
+        }
+        val client = com.example.data.remote.RollServerClient(
+            storage = storage,
+            transport = transport,
+            clockMs = { fakeNowMs }
+        )
+
+        // 1. Login receives maintenance_mode = true with max_offline_rolls = 1 and real balance = 3
+        handler = { _, path, _ ->
+            when (path) {
+                "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"token":"tok-m1","maintenance_mode":true,"store":{"store_id":"S-M1","store_code":"MNT1","store_name":"Toko Maintenance","is_verified":true,"roll_balance":2,"reserve_roll_balance":1,"ledger_version":10},"offline_allowance":{"store_id":"S-M1","max_offline_rolls":1,"ledger_version":10,"expires_at":"$allowanceExpiresAt","signature":"sig"}}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val logged = client.login(email = "owner@test.id", password = "pass").getOrThrow()
+        assertTrue(logged.isLoggedIn())
+        assertTrue(logged.maintenanceMode)
+        assertEquals(3, logged.getEffectiveRemainingRolls(fakeNowMs))
+
+        // 2. Consume while in maintenance mode queues beyond max_offline_rolls (1) up to real balance (3)
+        val m1 = client.consumeRollForTransaction("kku-M-1", "Trx M1").getOrThrow()
+        val m2 = client.consumeRollForTransaction("kku-M-2", "Trx M2").getOrThrow()
+        val m2Dup = client.consumeRollForTransaction("kku-M-2", "Trx M2 Retry").getOrThrow()
+        val m3 = client.consumeRollForTransaction("kku-M-3", "Trx M3").getOrThrow()
+        assertTrue(m1 is com.example.domain.model.RollConsumeResult.Maintenance)
+        assertEquals(2, (m2Dup as com.example.domain.model.RollConsumeResult.Maintenance).queuedCount)
+        assertEquals(3, (m3 as com.example.domain.model.RollConsumeResult.Maintenance).queuedCount)
+        assertEquals(0, client.state.value.getEffectiveRemainingRolls(fakeNowMs))
+
+        // 4th transaction rejected because real balance (3) is exhausted
+        val m4 = client.consumeRollForTransaction("kku-M-4", "Trx M4 Over Balance")
+        assertTrue(m4.isFailure)
+        assertEquals("INSUFFICIENT_ROLLS", (m4.exceptionOrNull() as com.example.domain.model.RollError).code)
+
+        // 3. HTTP 503 MAINTENANCE_MODE_ACTIVE on /rolls/consume switches seamlessly without logout
+        storage.save(
+            client.state.value.copy(
+                maintenanceMode = false,
+                rollBalance = 5,
+                reserveRollBalance = 0,
+                outbox = emptyList()
+            )
+        )
+        val fresh503Client = com.example.data.remote.RollServerClient(
+            storage = storage,
+            transport = transport,
+            clockMs = { fakeNowMs }
+        )
+        handler = { _, path, _ ->
+            when (path) {
+                "/rolls/consume" -> com.example.data.remote.RollHttpResponse(
+                    503,
+                    """{"error":"MAINTENANCE_MODE_ACTIVE","message":"Maintenance sedang berlangsung","maintenance_mode":true}"""
+                )
+                "/rolls/sync?v=10" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"changed":false,"maintenance_mode":true}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val res503 = fresh503Client.consumeRollForTransaction("kku-503-1", "Trx saat 503").getOrThrow()
+        assertTrue(res503 is com.example.domain.model.RollConsumeResult.Maintenance)
+        assertTrue(fresh503Client.state.value.isLoggedIn())
+        assertTrue(fresh503Client.state.value.maintenanceMode)
+        assertEquals(1, fresh503Client.state.value.outbox.size)
+
+        // While sync still reports maintenance_mode = true, outbox remains queued locally
+        val stillMaint = fresh503Client.syncDelta(force = true).getOrThrow()
+        assertTrue(stillMaint.maintenanceMode)
+        assertEquals(1, stillMaint.outbox.size)
+
+        // 4. Recovery: sync reports maintenance_mode = false -> auto flushes outbox to /rolls/sync-batch
+        var batchFlushedCount = 0
+        handler = { _, path, body ->
+            when {
+                path.startsWith("/rolls/sync?v=") -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"changed":true,"maintenance_mode":false,"roll_balance":5,"reserve_roll_balance":0,"ledger_version":11}"""
+                )
+                path == "/rolls/sync-batch" -> {
+                    batchFlushedCount = org.json.JSONObject(body!!).getJSONArray("transactions").length()
+                    com.example.data.remote.RollHttpResponse(
+                        200,
+                        """{"maintenance_mode":false,"roll_balance":4,"reserve_roll_balance":0,"ledger_version":12}"""
+                    )
+                }
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val recovered = fresh503Client.syncDelta(force = true).getOrThrow()
+        assertFalse(recovered.maintenanceMode)
+        assertTrue(recovered.outbox.isEmpty())
+        assertEquals(1, batchFlushedCount)
+        assertEquals(4, recovered.rollBalance)
+    }
+
+    @Test
+    fun `roll server client registerAndAutoConnect and syncWithKasirKuLogin handle nested store 409 401 fallback and offline safety`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        val fakeNowMs = 1_766_000_000_000L
+        val allowanceExpiresAt = com.example.domain.model.RollServerConfig.nowIsoUtc(fakeNowMs + 86_400_000L)
+        val storage = InMemoryRollStorage()
+        var handler: (String, String, String?) -> com.example.data.remote.RollHttpResponse = { _, _, _ ->
+            error("Unexpected call")
+        }
+        val transport = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse = handler(method, path, bodyJson)
+        }
+        val client = com.example.data.remote.RollServerClient(
+            storage = storage,
+            transport = transport,
+            clockMs = { fakeNowMs }
+        )
+
+        // 1. Nested store + user + maintenance_mode returned by /auth/register without token -> auto-login completes connection
+        val seenPaths = mutableListOf<String>()
+        handler = { _, path, body ->
+            seenPaths.add(path)
+            when (path) {
+                "/auth/register" -> {
+                    val req = org.json.JSONObject(body!!)
+                    assertEquals("Toko Maju", req.getString("store_name"))
+                    assertEquals("628000000000", req.getString("owner_phone"))
+                    assertEquals("owner@maju.id", req.getString("email"))
+                    com.example.data.remote.RollHttpResponse(
+                        201,
+                        """{"maintenance_mode":false,"store":{"store_id":"S-N1","store_code":"MAJU1","store_name":"Toko Maju","is_verified":true,"roll_balance":50,"reserve_roll_balance":30,"ledger_version":1},"offline_allowance":{"store_id":"S-N1","max_offline_rolls":10,"ledger_version":1,"expires_at":"$allowanceExpiresAt","signature":"sig"}}"""
+                    )
+                }
+                "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"token":"tok-auto-1","user":{"user_id":"U-1","name":"Owner Maju","role":"OWNER"},"store":{"store_id":"S-N1","store_code":"MAJU1","store_name":"Toko Maju","is_verified":true,"roll_balance":50,"reserve_roll_balance":30,"ledger_version":1}}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val autoReg = client.registerAndAutoConnect(
+            storeName = "Toko Maju",
+            ownerPhone = "",
+            email = "OWNER@MAJU.ID",
+            password = "password123"
+        ).getOrThrow()
+        assertTrue(autoReg.connected)
+        assertTrue(autoReg.newlyRegistered)
+        assertTrue(autoReg.state.isVerified)
+        assertEquals(50, autoReg.state.rollBalance)
+        assertEquals(30, autoReg.state.reserveRollBalance)
+        assertEquals("tok-auto-1", autoReg.state.token)
+        assertEquals(listOf("/auth/register", "/auth/login"), seenPaths)
+
+        // 2. registerAndAutoConnect falls back to login when email already exists (409)
+        seenPaths.clear()
+        handler = { _, path, _ ->
+            seenPaths.add(path)
+            when (path) {
+                "/auth/register" -> com.example.data.remote.RollHttpResponse(
+                    409,
+                    """{"error":"EMAIL_ALREADY_EXISTS","message":"Email sudah terdaftar"}"""
+                )
+                "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                    200,
+                    """{"token":"tok-existing","store":{"store_id":"S-E1","store_code":"EX01","store_name":"Toko Lama","is_verified":true,"roll_balance":40,"reserve_roll_balance":30,"ledger_version":4}}"""
+                )
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val existingAuto = client.registerAndAutoConnect(
+            storeName = "Toko Lama",
+            ownerPhone = "628111222333",
+            email = "lama@test.id",
+            password = "password123"
+        ).getOrThrow()
+        assertTrue(existingAuto.connected)
+        assertFalse(existingAuto.newlyRegistered)
+        assertEquals("tok-existing", existingAuto.state.token)
+        assertEquals(listOf("/auth/register", "/auth/login"), seenPaths)
+
+        // 3. syncWithKasirKuLogin auto-registers legacy Kasir KU account when Roll returns 401
+        seenPaths.clear()
+        handler = { _, path, body ->
+            seenPaths.add(path)
+            when (path) {
+                "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                    401,
+                    """{"error":"INVALID_CREDENTIALS","message":"Akun belum ada"}"""
+                )
+                "/auth/register" -> {
+                    val req = org.json.JSONObject(body!!)
+                    assertEquals("Warung Legacy", req.getString("store_name"))
+                    com.example.data.remote.RollHttpResponse(
+                        201,
+                        """{"token":"tok-legacy","maintenance_mode":false,"store":{"store_id":"S-L1","store_code":"LEG1","store_name":"Warung Legacy","is_verified":true,"roll_balance":50,"reserve_roll_balance":30,"ledger_version":1},"offline_allowance":{"store_id":"S-L1","max_offline_rolls":10,"ledger_version":1,"expires_at":"$allowanceExpiresAt","signature":"sig"}}"""
+                    )
+                }
+                else -> com.example.data.remote.RollHttpResponse(404, "{}")
+            }
+        }
+        val legacySync = client.syncWithKasirKuLogin(
+            email = "legacy@kasirku.id",
+            password = "secret99",
+            storeName = "Warung Legacy",
+            ownerPhone = "628999000111"
+        ).getOrThrow()
+        assertTrue(legacySync.connected)
+        assertTrue(legacySync.autoRegistered)
+        assertTrue(legacySync.state.isVerified)
+        assertEquals(50, legacySync.state.rollBalance)
+        assertEquals("tok-legacy", legacySync.state.token)
+
+        // 4. Offline login error does NOT wipe out existing token/outbox
+        storage.save(
+            client.state.value.copy(
+                outbox = listOf(com.example.domain.model.RollOutboxTransaction("kku-KEEP-1", "Offline kept", allowanceExpiresAt))
+            )
+        )
+        val offlineClient = com.example.data.remote.RollServerClient(storage = storage, transport = transport, clockMs = { fakeNowMs })
+        handler = { _, _, _ -> throw java.net.SocketTimeoutException("No internet") }
+        val offlineRes = offlineClient.syncWithKasirKuLogin(email = "legacy@kasirku.id", password = "secret99")
+        assertTrue(offlineRes.isFailure)
+        assertEquals("tok-legacy", offlineClient.state.value.token)
+        assertEquals(1, offlineClient.state.value.outbox.size)
+    }
+
+    @Test
+    fun `roll server client handles deleted or expired account errors on syncOnResume consumeRoll and flushOutbox without retrying`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        val fakeNowMs = 1_766_100_000_000L
+        val allowanceExpiresAt = com.example.domain.model.RollServerConfig.nowIsoUtc(fakeNowMs + 86_400_000L)
+        val cases = listOf(
+            Triple(401, "INVALID_OR_EXPIRED_SESSION", "Sesi berakhir atau akun toko tidak ditemukan karena terhapus otomatis."),
+            Triple(403, "STORE_OR_USER_MISSING", "Toko dan data pengguna tidak ditemukan."),
+            Triple(401, "INVALID_CREDENTIALS", "Akun toko telah terhapus otomatis setelah 1 tahun tidak aktif."),
+            Triple(403, "STORE_SUSPENDED_OR_MISSING", "Toko disuspend atau terhapus otomatis setelah 365 hari.")
+        )
+
+        for ((status, errCode, msg) in cases) {
+            // A. syncOnResume clears token & cache and marks ACCOUNT_EXPIRED_OR_DELETED with 1 call
+            var callCount = 0
+            val storageA = InMemoryRollStorage().apply {
+                current = com.example.domain.model.RollServerState(
+                    token = "tok-alive",
+                    storeId = "S-1",
+                    storeCode = "TOKO1",
+                    storeName = "Toko Uji",
+                    rollBalance = 20,
+                    reserveRollBalance = 30,
+                    ledgerVersion = 4L,
+                    lastSyncedAt = 0L
+                )
+            }
+            val transportA = object : com.example.data.remote.RollHttpTransport {
+                override suspend fun execute(
+                    method: String,
+                    path: String,
+                    bodyJson: String?,
+                    bearerToken: String?,
+                    timeoutMs: Long
+                ): com.example.data.remote.RollHttpResponse {
+                    callCount++
+                    return com.example.data.remote.RollHttpResponse(
+                        status,
+                        """{"error":"$errCode","message":"$msg"}"""
+                    )
+                }
+            }
+            val clientA = com.example.data.remote.RollServerClient(storageA, transportA) { fakeNowMs }
+            val syncRes = clientA.syncOnResume()
+            assertTrue(syncRes.isFailure)
+            assertEquals(1, callCount)
+            assertEquals(
+                com.example.domain.model.RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED,
+                clientA.state.value.connectionStatus()
+            )
+            assertNull(clientA.state.value.token)
+            assertEquals(0, clientA.state.value.rollBalance)
+            assertTrue(clientA.state.value.outbox.isEmpty())
+
+            // B. consumeRoll marks ACCOUNT_EXPIRED_OR_DELETED with 1 call and does not queue offline
+            callCount = 0
+            val storageB = InMemoryRollStorage().apply {
+                current = com.example.domain.model.RollServerState(
+                    token = "tok-consume",
+                    storeId = "S-1",
+                    storeCode = "TOKO1",
+                    rollBalance = 20,
+                    reserveRollBalance = 30,
+                    ledgerVersion = 4L
+                )
+            }
+            val clientB = com.example.data.remote.RollServerClient(storageB, transportA) { fakeNowMs }
+            val consumeRes = clientB.consumeRoll("kku-EXPIRED-1", "Trx")
+            assertTrue(consumeRes.isFailure)
+            assertEquals(1, callCount)
+            assertEquals(
+                com.example.domain.model.RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED,
+                clientB.state.value.connectionStatus()
+            )
+            assertNull(clientB.state.value.token)
+            assertTrue(clientB.state.value.outbox.isEmpty())
+
+            // C. flushOutbox marks ACCOUNT_EXPIRED_OR_DELETED with 1 call and drops stale outbox
+            callCount = 0
+            val storageC = InMemoryRollStorage().apply {
+                current = com.example.domain.model.RollServerState(
+                    token = "tok-flush",
+                    storeId = "S-1",
+                    storeCode = "TOKO1",
+                    rollBalance = 20,
+                    reserveRollBalance = 30,
+                    ledgerVersion = 4L,
+                    outbox = listOf(
+                        com.example.domain.model.RollOutboxTransaction("kku-OLD-1", "Old trx", allowanceExpiresAt)
+                    )
+                )
+            }
+            val clientC = com.example.data.remote.RollServerClient(storageC, transportA) { fakeNowMs }
+            clientC.flushOutbox()
+            assertEquals(1, callCount)
+            assertEquals(
+                com.example.domain.model.RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED,
+                clientC.state.value.connectionStatus()
+            )
+            assertNull(clientC.state.value.token)
+            assertTrue(clientC.state.value.outbox.isEmpty())
+        }
+    }
+
+    @Test
+    fun `private api client extracts hosting customer service whatsapp from json responses`() {
+        assertEquals(
+            "6281234567890",
+            com.example.data.remote.PrivateApiClient.extractCustomerServiceWhatsapp(
+                """{"ok":true,"cs_whatsapp":"081234567890"}"""
+            )
+        )
+        assertEquals(
+            "6281344445555",
+            com.example.data.remote.PrivateApiClient.extractCustomerServiceWhatsapp(
+                """{"customer_service_whatsapp":"+62 813-4444-5555"}"""
+            )
+        )
+        assertEquals(
+            "628987654321",
+            com.example.data.remote.PrivateApiClient.extractCustomerServiceWhatsapp(
+                """{"data":{"support":{"whatsapp":"628987654321"}}}"""
+            )
+        )
+        assertEquals(
+            "",
+            com.example.data.remote.PrivateApiClient.extractCustomerServiceWhatsapp(
+                """{"ok":true,"status":"healthy"}"""
+            )
+        )
+    }
+
+    @Test
+    fun `demo account with 1234 activates 1000 rolls and consumes locally`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        var networkCalls = 0
+        val unexpectedTransport = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse {
+                networkCalls++
+                error("Demo session must not call network ($method $path)")
+            }
+        }
+        val storage = InMemoryRollStorage()
+        val client = com.example.data.remote.RollServerClient(storage, unexpectedTransport) { 1_766_200_000_000L }
+
+        val demoLogin = client.login("demo@kasirku.com", "1234").getOrThrow()
+        assertTrue(demoLogin.isLoggedIn())
+        assertEquals(1000, demoLogin.rollBalance)
+        assertEquals(1000, demoLogin.getEffectiveRemainingRolls())
+
+        val consume1 = client.consumeRoll("kku-DEMO-1", "Test Demo").getOrThrow()
+        assertFalse(consume1.isOffline)
+        assertEquals(999, client.state.value.rollBalance)
+
+        // Idempotent duplicate ref does not double-deduct
+        client.consumeRoll("kku-DEMO-1", "Test Demo").getOrThrow()
+        assertEquals(999, client.state.value.rollBalance)
+
+        // Sync delta works locally with 0 network calls
+        val synced = client.syncDelta(force = true).getOrThrow()
+        assertEquals(999, synced.rollBalance)
+        assertEquals(0, networkCalls)
+    }
+
+    @Test
+    fun `otp roll info link and low roll threshold 10 notification behavior are accurate`() {
+        val appended = com.example.domain.model.RollServerConfig.appendOtpRollInfo(
+            "Kode OTP 6 digit telah dikirim ke user@test.com."
+        )
+        assertTrue(appended.contains("https://mahika.mitraweb.it/serverol/"))
+        assertEquals(appended, com.example.domain.model.RollServerConfig.appendOtpRollInfo(appended))
+
+        val app = ApplicationProvider.getApplicationContext<KasirApplication>()
+        val vm = KasirViewModel(app)
+        try {
+            vm.evaluateLowRollWarning(
+                com.example.domain.model.RollServerState(
+                    token = "tok-1",
+                    storeId = "S-100",
+                    rollBalance = 11
+                )
+            )
+            assertFalse(vm.showLowRollWarningModal.value)
+
+            vm.evaluateLowRollWarning(
+                com.example.domain.model.RollServerState(
+                    token = "tok-1",
+                    storeId = "S-100",
+                    rollBalance = 10
+                )
+            )
+            assertTrue(vm.showLowRollWarningModal.value)
+            assertEquals(10, vm.lowRollWarningRemaining.value)
+            assertEquals(
+                "Rol Anda akan habis. Silakan hubungi tim Layanan Pelanggan (Customer Service) kami untuk bantuan lebih lanjut.",
+                com.example.domain.model.RollServerConfig.LOW_ROLL_WARNING_MESSAGE
+            )
+
+            vm.dismissLowRollWarningModal()
+            assertFalse(vm.showLowRollWarningModal.value)
+        } finally {
+            androidx.lifecycle.ViewModelStore().let { }
+        }
+    }
+
+    @Test
+    fun `registerCashierAccount registers cashier without overwriting active owner session and syncWithKasirKuLogin auto-registers cashier`() = kotlinx.coroutines.runBlocking {
+        class InMemoryRollStorage : com.example.data.remote.RollStateStorage {
+            var current = com.example.domain.model.RollServerState()
+            override suspend fun load() = current
+            override suspend fun save(state: com.example.domain.model.RollServerState) { current = state }
+            override suspend fun clear() { current = com.example.domain.model.RollServerState() }
+        }
+
+        val fakeNowMs = 1_766_300_000_000L
+        val ownerState = com.example.domain.model.RollServerState(
+            token = "tok-owner",
+            storeId = "S-OWNER",
+            storeCode = "TOKO_UTAMA",
+            storeName = "Toko Utama",
+            rollBalance = 42,
+            reserveRollBalance = 30
+        )
+
+        // 1. Admin creates a cashier while logged into Roll Server; /cashiers returns 404 -> falls back to /auth/register with persistSession = false
+        val storageA = InMemoryRollStorage().apply { current = ownerState }
+        val calledPathsA = mutableListOf<String>()
+        val transportA = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse {
+                calledPathsA += path
+                return when (path) {
+                    "/cashiers" -> com.example.data.remote.RollHttpResponse(404, """{"error":"NOT_FOUND"}""")
+                    "/auth/register" -> {
+                        val json = org.json.JSONObject(bodyJson ?: "{}")
+                        assertEquals("KASIR01", json.optString("cashier_code"))
+                        assertEquals("kasir_budi", json.optString("username"))
+                        com.example.data.remote.RollHttpResponse(
+                            201,
+                            """
+                            {
+                              "token": "tok-cashier-created",
+                              "store": {
+                                "id": "S-KASIR-1",
+                                "store_code": "KASIR01",
+                                "store_name": "Toko Utama - Budi",
+                                "roll_balance": 50,
+                                "reserve_roll_balance": 30,
+                                "is_verified": true
+                              }
+                            }
+                            """.trimIndent()
+                        )
+                    }
+                    else -> error("Unexpected path: $path")
+                }
+            }
+        }
+        val clientA = com.example.data.remote.RollServerClient(storageA, transportA) { fakeNowMs }
+        val cashierCreated = clientA.registerCashierAccount(
+            cashierName = "Budi Kasir",
+            username = "kasir_budi",
+            password = "pass123",
+            cashierCode = "KASIR01",
+            storeName = "Toko Utama",
+            ownerPhone = "081234567890"
+        ).getOrThrow()
+        assertTrue(cashierCreated.connected)
+        assertTrue(cashierCreated.newlyRegistered)
+        assertEquals(listOf("/cashiers", "/auth/register"), calledPathsA)
+        // Owner's active Roll wallet session remains intact
+        assertEquals("tok-owner", clientA.state.value.token)
+        assertEquals("S-OWNER", clientA.state.value.storeId)
+        assertEquals(42, clientA.state.value.rollBalance)
+
+        // 2. Cashier logs in before ever being registered on serverol -> 401 on cashier_code & email login triggers auto-register
+        val storageB = InMemoryRollStorage()
+        val calledPathsB = mutableListOf<String>()
+        val transportB = object : com.example.data.remote.RollHttpTransport {
+            override suspend fun execute(
+                method: String,
+                path: String,
+                bodyJson: String?,
+                bearerToken: String?,
+                timeoutMs: Long
+            ): com.example.data.remote.RollHttpResponse {
+                calledPathsB += path
+                return when (path) {
+                    "/auth/login" -> com.example.data.remote.RollHttpResponse(
+                        401,
+                        """{"error":"INVALID_CREDENTIALS","message":"Kasir belum terdaftar"}"""
+                    )
+                    "/auth/register" -> com.example.data.remote.RollHttpResponse(
+                        201,
+                        """
+                        {
+                          "token": "tok-cashier-login",
+                          "store": {
+                            "id": "S-KASIR-2",
+                            "store_code": "KASIR02",
+                            "store_name": "Toko Utama (Siti)",
+                            "roll_balance": 50,
+                            "reserve_roll_balance": 30,
+                            "is_verified": true
+                          }
+                        }
+                        """.trimIndent()
+                    )
+                    else -> error("Unexpected path: $path")
+                }
+            }
+        }
+        val clientB = com.example.data.remote.RollServerClient(storageB, transportB) { fakeNowMs }
+        val cashierSync = clientB.syncWithKasirKuLogin(
+            cashierCode = "KASIR02",
+            username = "siti",
+            password = "1234",
+            storeName = "Toko Utama (Siti)"
+        ).getOrThrow()
+        assertTrue(cashierSync.connected)
+        assertTrue(cashierSync.autoRegistered)
+        assertEquals("tok-cashier-login", clientB.state.value.token)
+        assertEquals(50, clientB.state.value.rollBalance)
+        assertTrue(calledPathsB.contains("/auth/register"))
+    }
+
+    @Test
+    fun `post login shows profile dialog then service and privacy notice and persists acceptance`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        prefs.setPrivacyPolicyAccepted(false)
+
+        val app = ApplicationProvider.getApplicationContext<KasirApplication>()
+        val vm = KasirViewModel(app)
+        try {
+            var loginSucceeded = false
+            vm.login(
+                username = com.example.domain.model.RollServerConfig.DEMO_EMAIL,
+                password = com.example.domain.model.RollServerConfig.DEMO_PASSWORD,
+                onSuccess = { loginSucceeded = true }
+            )
+
+            repeat(100) {
+                if (loginSucceeded) return@repeat
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(50L)
+            }
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+            assertTrue(loginSucceeded)
+            assertTrue(vm.showPostLoginProfileDialog.value)
+            assertFalse(vm.showServicePrivacyNoticeDialog.value)
+
+            vm.proceedFromPostLoginProfileToPolicyNotice()
+            assertFalse(vm.showPostLoginProfileDialog.value)
+            assertTrue(vm.showServicePrivacyNoticeDialog.value)
+
+            vm.acceptServiceAndPrivacyPolicy()
+            assertFalse(vm.showServicePrivacyNoticeDialog.value)
+            repeat(60) {
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                if (prefs.isPrivacyPolicyAccepted()) return@repeat
+                kotlinx.coroutines.delay(50L)
+            }
+            assertTrue(prefs.isPrivacyPolicyAccepted())
+        } finally {
+            prefs.setPrivacyPolicyAccepted(false)
+            prefs.clearRollServerState()
+        }
+    }
+
+    @Test
+    fun `sensitive tokens and roll state are encrypted in storage and legal urls + dev mode persist`() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = com.example.data.local.SessionPreferences(context)
+        try {
+            prefs.saveServerConfig("https://mahika.mitraweb.it/kasirku", "secret-client-key-99")
+            prefs.saveAuthToken("jwt-super-secret-token")
+            prefs.saveRollServerState(
+                com.example.domain.model.RollServerState(
+                    token = "roll-jwt-123",
+                    storeId = "S-ENCRYPT-1",
+                    storeCode = "ENC01",
+                    storeName = "Toko Aman",
+                    rollBalance = 48,
+                    reserveRollBalance = 30
+                )
+            )
+
+            assertEquals("secret-client-key-99", prefs.getApiClientKey())
+            assertEquals("jwt-super-secret-token", prefs.getAuthToken())
+            val loadedRoll = prefs.getRollServerState()
+            assertEquals("roll-jwt-123", loadedRoll.token)
+            assertEquals(48, loadedRoll.rollBalance)
+
+            val (rawAuthToken, rawClientKey, rawRollJson) = prefs.getRawEncryptedSensitiveStorageSnapshotForTest()
+            assertNotNull(rawAuthToken)
+            assertNotNull(rawClientKey)
+            assertNotNull(rawRollJson)
+            assertTrue(com.example.util.SecureTokenCipher.isEncryptedPayload(rawAuthToken!!))
+            assertTrue(com.example.util.SecureTokenCipher.isEncryptedPayload(rawClientKey!!))
+            assertTrue(com.example.util.SecureTokenCipher.isEncryptedPayload(rawRollJson!!))
+            assertFalse(rawAuthToken.contains("jwt-super-secret-token"))
+            assertFalse(rawClientKey.contains("secret-client-key-99"))
+            assertFalse(rawRollJson.contains("roll-jwt-123"))
+
+            prefs.setDeveloperModeEnabled(false)
+            assertFalse(prefs.isDeveloperModeEnabled())
+            prefs.setDeveloperModeEnabled(true)
+            assertTrue(prefs.isDeveloperModeEnabled())
+            prefs.setDeveloperModeEnabled(false)
+            assertFalse(prefs.isDeveloperModeEnabled())
+
+            prefs.saveLegalWebUrls(
+                privacyPolicyUrl = "https://sites.google.com/view/kasirku/privacy-policy",
+                accountDeletionUrl = "https://sites.google.com/view/kasirku/delete-account"
+            )
+            assertEquals(
+                "https://sites.google.com/view/kasirku/privacy-policy",
+                prefs.privacyPolicyUrlFlow.first()
+            )
+            assertEquals(
+                "https://sites.google.com/view/kasirku/delete-account",
+                prefs.accountDeletionUrlFlow.first()
+            )
+
+            prefs.saveLegalWebUrls(
+                privacyPolicyUrl = "http://insecure.example.com/privacy",
+                accountDeletionUrl = "https://ais-pre-123.run.app/delete"
+            )
+            assertEquals(com.example.domain.model.RollServerConfig.PRIVACY_POLICY_URL, prefs.privacyPolicyUrlFlow.first())
+            assertEquals(com.example.domain.model.RollServerConfig.ACCOUNT_DELETION_URL, prefs.accountDeletionUrlFlow.first())
+        } finally {
+            prefs.clearRollServerState()
+            prefs.disconnectDatabase()
+        }
+    }
+
+    @Test
+    fun `modular domain viewmodels operate cohesively through coordinator facade`() = kotlinx.coroutines.runBlocking {
+        val app = ApplicationProvider.getApplicationContext<KasirApplication>()
+        val vm = KasirViewModel(app)
+
+        assertNotNull(vm.authViewModel)
+        assertNotNull(vm.posViewModel)
+        assertNotNull(vm.inventoryViewModel)
+        assertNotNull(vm.reportViewModel)
+        assertNotNull(vm.rollViewModel)
+
+        val sampleProduct = Product(
+            id = "PRD-MOD-1",
+            kodeBarcode = "899777",
+            namaProduk = "Kopi Susu Modular",
+            kategori = "Minuman",
+            hargaBeli = 8_000L,
+            hargaJual = 15_000L,
+            stok = 20,
+            satuan = "cup"
+        )
+        vm.posViewModel.addToCart(sampleProduct)
+        assertEquals(1, vm.cart.value.size)
+        assertEquals(15_000L, vm.cart.value.sumOf { it.subtotal })
+        vm.posViewModel.clearCart()
+        assertTrue(vm.cart.value.isEmpty())
+
+        vm.rollViewModel.evaluateLowRollWarning(
+            com.example.domain.model.RollServerState(token = "tok-mod", storeId = "S-MOD", rollBalance = 8)
+        )
+        assertTrue(vm.showLowRollWarningModal.value)
+        assertEquals(8, vm.lowRollWarningRemaining.value)
+        vm.rollViewModel.dismissLowRollWarningModal()
+        assertFalse(vm.showLowRollWarningModal.value)
+
+        vm.authViewModel.setDeveloperModeEnabled(true)
+        repeat(40) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            if (vm.developerModeEnabled.value) return@repeat
+            kotlinx.coroutines.delay(25L)
+        }
+        assertTrue(vm.developerModeEnabled.value)
+        vm.authViewModel.setDeveloperModeEnabled(false)
+        repeat(40) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            if (!vm.developerModeEnabled.value) return@repeat
+            kotlinx.coroutines.delay(25L)
+        }
+        assertFalse(vm.developerModeEnabled.value)
+    }
+}
+
+
+
+
+

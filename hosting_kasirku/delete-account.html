@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Penghapusan Akun &amp; Data — Kasir KU</title>
+  <style>
+    :root {
+      --primary: #1565C0;
+      --danger: #DC2626;
+      --danger-soft: #FEF2F2;
+      --text: #0F172A;
+      --muted: #475569;
+      --border: #E2E8F0;
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+    }
+    .header {
+      background: linear-gradient(135deg, #B91C1C 0%, #DC2626 100%);
+      color: #FFFFFF;
+      padding: 26px 28px 22px;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .header h1 {
+      margin: 0 0 6px;
+      font-size: 23px;
+    }
+    .header p {
+      margin: 0;
+      font-size: 14px;
+      opacity: 0.92;
+    }
+    .content { padding: 26px 28px; }
+    h2 {
+      color: var(--primary);
+      font-size: 17px;
+      margin: 22px 0 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    h2:first-child { margin-top: 0; }
+    p, li { color: var(--muted); font-size: 14.5px; }
+    ol, ul { padding-left: 20px; margin: 8px 0 14px; }
+    li { margin-bottom: 6px; }
+    .warn-box {
+      background: var(--danger-soft);
+      border-left: 4px solid var(--danger);
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin: 14px 0;
+      font-size: 14px;
+      color: #7F1D1D;
+    }
+    .form-card {
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-top: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+      margin-top: 12px;
+    }
+    label:first-child { margin-top: 0; }
+    input, textarea, select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      background: #FFFFFF;
+    }
+    .btn {
+      display: inline-block;
+      margin-top: 16px;
+      background: var(--danger);
+      color: #FFFFFF;
+      border: none;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-secondary {
+      background: var(--primary);
+      margin-left: 8px;
+    }
+    .status-note {
+      display: none;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #ECFDF5;
+      border: 1px solid #A7F3D0;
+      color: #065F46;
+      font-size: 13.5px;
+    }
+    .footer {
+      padding: 16px 28px;
+      background: #F8FAFC;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: #64748B;
+      text-align: center;
+    }
+    @media (max-width: 600px) {
+      .header, .content, .footer { padding: 18px; }
+      .btn-secondary { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="badge">GOOGLE PLAY ACCOUNT DELETION REQUEST</div>
+      <h1>Permintaan Penghapusan Akun &amp; Data — Kasir KU</h1>
+      <p>ID Paket: <strong>com.aistudio.kasirku.dkbsql</strong> • Berlaku untuk seluruh akun Owner &amp; Kasir</p>
+    </header>
+
+    <section class="content">
+      <div class="warn-box">
+        <strong>Perhatian:</strong> Penghapusan akun bersifat <strong>permanen</strong>. Setelah diproses, seluruh data toko, akun pengguna, keterikatan nomor HP/email, dan saldo kuota Rol pada akun tersebut tidak dapat dipulihkan.
+      </div>
+
+      <h2>Cara 1: Hapus Akun Langsung dari Dalam Aplikasi (Otomatis &amp; Instan)</h2>
+      <ol>
+        <li>Buka aplikasi <strong>Kasir KU</strong> dan masuk sebagai Owner/Pemilik Toko.</li>
+        <li>Masuk ke menu <strong>Pengaturan</strong> (ikon roda gigi / drawer menu).</li>
+        <li>Gulir ke kartu <strong>Hapus / Reset Akun</strong>.</li>
+        <li>Tekan tombol <strong>Reset Akun (Verifikasi OTP Email)</strong>, lalu minta dan masukkan kode OTP 6 digit yang dikirim ke email terdaftar Anda.</li>
+        <li>Setelah verifikasi berhasil, seluruh akun, keterikatan email/nomor HP, data toko cloud, dan data lokal akan terhapus secara langsung.</li>
+      </ol>
+
+      <h2>Cara 2: Ajukan Penghapusan Akun Tanpa Membuka Aplikasi (Via Web / Email)</h2>
+      <p>
+        Jika Anda sudah menghapus aplikasi Kasir KU atau tidak dapat mengakses perangkat lama, Anda dapat mengajukan penghapusan akun langsung melalui formulir di bawah ini (permintaan diproses maksimal <strong>7 hari kerja</strong> setelah verifikasi kepemilikan email):
+      </p>
+
+      <div class="form-card">
+        <form id="deleteAccountForm" onsubmit="return submitDeletionRequest(event)">
+          <label for="email">Email Terdaftar di Kasir KU *</label>
+          <input id="email" name="email" type="email" required placeholder="contoh@gmail.com" />
+
+          <label for="phone">Nomor Telepon / WhatsApp Terdaftar *</label>
+          <input id="phone" name="phone" type="tel" required placeholder="08xxxxxxxxxx atau 628xxxxxxxxxx" />
+
+          <label for="storeName">Nama Toko / Warung (Opsional)</label>
+          <input id="storeName" name="storeName" type="text" placeholder="Contoh: Toko Maju Jaya" />
+
+          <label for="scope">Jenis Permintaan *</label>
+          <select id="scope" name="scope">
+            <option value="Hapus Akun & Seluruh Data Permanen">Hapus Akun &amp; Seluruh Data Secara Permanen</option>
+            <option value="Hapus Sebagian Data Transaksi Cloud">Hapus Riwayat Transaksi Cloud (Pertahankan Akun)</option>
+          </select>
+
+          <label for="reason">Alasan / Catatan Tambahan (Opsional)</label>
+          <textarea id="reason" name="reason" rows="3" placeholder="Tuliskan catatan jika diperlukan..."></textarea>
+
+          <button type="submit" class="btn">Kirim Permintaan Hapus Akun via Email Resmi</button>
+          <a class="btn btn-secondary" href="privacy-policy.html">Baca Kebijakan Privasi</a>
+        </form>
+        <div id="statusNote" class="status-note"></div>
+      </div>
+
+      <h2>Rincian Data yang Dihapus &amp; Masa Penyimpanan</h2>
+      <ul>
+        <li><strong>Data yang dihapus permanen:</strong> Profil akun Owner &amp; Kasir, email terdaftar, nomor telepon/WhatsApp &amp; status pengikatan perangkat, profil toko, katalog produk, stok, pelanggan, riwayat transaksi, arus kas, retur, serta saldo Rol terkait akun tersebut.</li>
+        <li><strong>Data yang tetap disimpan sementara (jika ada):</strong> Log audit keamanan dan bukti korespondensi penghapusan disimpan maksimal 30 hari hanya untuk kepatuhan keamanan sistem sebelum dimusnahkan otomatis, dan tidak digunakan untuk tujuan komersial apa pun.</li>
+        <li><strong>Pemeliharaan otomatis:</strong> Akun dengan status keanggotaan dasar yang tidak aktif atau tidak mengalami pembaruan selama 1 tahun berturut-turut juga akan dihapus secara otomatis oleh sistem.</li>
+      </ul>
+
+      <h2>Kontak Resmi Penghapusan Data</h2>
+      <p>
+        Email pengelola: <a href="mailto:wisnuajinugroho999@gmail.com">wisnuajinugroho999@gmail.com</a> (Subjek: <em>Hapus Akun Kasir KU</em>).
+      </p>
+    </section>
+
+    <footer class="footer">
+      &copy; 2026 Kasir KU (com.aistudio.kasirku.dkbsql) • Kebijakan Privasi &amp; Penghapusan Akun
+    </footer>
+  </main>
+
+  <script>
+    function submitDeletionRequest(event) {
+      event.preventDefault();
+      var email = document.getElementById('email').value.trim();
+      var phone = document.getElementById('phone').value.trim();
+      var store = document.getElementById('storeName').value.trim();
+      var scope = document.getElementById('scope').value;
+      var reason = document.getElementById('reason').value.trim();
+
+      var subject = encodeURIComponent('[Permintaan Hapus Akun Kasir KU] ' + email);
+      var body = encodeURIComponent(
+        'Halo Tim Kasir KU,\n\n' +
+        'Saya mengajukan permintaan penghapusan akun/data Kasir KU dengan rincian berikut:\n' +
+        '- Email Terdaftar: ' + email + '\n' +
+        '- Nomor HP/WA Terdaftar: ' + phone + '\n' +
+        '- Nama Toko: ' + (store || '-') + '\n' +
+        '- Jenis Permintaan: ' + scope + '\n' +
+        '- Catatan: ' + (reason || '-') + '\n\n' +
+        'Mohon verifikasi ke email terdaftar saya dan proses penghapusan sesuai kebijakan privasi Kasir KU.'
+      );
+
+      var note = document.getElementById('statusNote');
+      note.style.display = 'block';
+      note.textContent = 'Membuka aplikasi email untuk mengirim permintaan penghapusan atas akun ' + email + '. Jika email tidak terbuka otomatis, kirim ke wisnuajinugroho999@gmail.com.';
+      window.location.href = 'mailto:wisnuajinugroho999@gmail.com?subject=' + subject + '&body=' + body;
+      return false;
+    }
+  </script>
+</body>
+</html>

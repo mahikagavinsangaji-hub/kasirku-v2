@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome POS calculator + rising chart silhouette centered inside the 66dp safe zone [21..87] -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M28,24h28c3.31,0 6,2.69 6,6v34l-14,14H28c-3.31,0 -6,-2.69 -6,-6V30c0,-3.31 2.69,-6 6,-6zM29,31v9h26v-9H29zM29,46v6h6v-6H29zM39,46v6h6v-6H39zM49,46v6h6v-6H49zM29,56v6h6v-6H29zM39,56v6h6v-6H39zM29,66v6h6v-6H29z" />
+    <!-- Growth bars -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M43,72h6v10h-6zM53,64h6v18h-6zM63,56h6v26h-6zM73,48h6v34h-6z" />
+    <!-- Upward growth arrow -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M24,80c17,-2 33,-12 46,-30l-5,-4l15,-7l-2,16l-5,-4C59,70 42,81 24,84z" />
+</vector>

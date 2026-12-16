@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Kasir KU</string>
+    <string name="roll_title">Rol Transaksi</string>
+    <string name="roll_chip_login_short">Rol</string>
+    <string name="roll_chip_unlimited_short">UNLIMITED</string>
+    <string name="roll_dropdown_cd">Buka menu saldo Rol Transaksi</string>
+    <string name="roll_unlimited_active">UNLIMITED AKTIF</string>
+    <string name="roll_action_sync_balance">Sync Saldo</string>
+    <string name="roll_action_contact_cs">Hubungi Customer Service</string>
+    <string name="roll_action_logout">Keluar Akun Toko</string>
+    <string name="roll_insufficient_title">Saldo Rol Habis</string>
+    <string name="roll_action_recheck_balance">Cek Saldo Ulang</string>
+    <string name="roll_maintenance_banner">Server Maintenance · Antrean Lokal (%1$d)</string>
+    <string name="settings_keep_screen_on_title">Layar Tetap Menyala</string>
+    <string name="settings_keep_screen_on_subtitle">Atur kapan layar perangkat tetap menyala otomatis saat memakai aplikasi.</string>
+</resources>
