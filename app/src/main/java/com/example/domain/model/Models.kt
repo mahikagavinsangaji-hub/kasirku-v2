@@ -91,8 +91,8 @@ data class Product(
     fun displayStock(includeUnit: Boolean = true): String {
         return when {
             isUnlimitedStock -> "Tak Terbatas"
-            includeUnit -> "$stok $satuan"
-            else -> stok.toString()
+            includeUnit -> "${com.example.util.Formatters.number(stok)} $satuan"
+            else -> com.example.util.Formatters.number(stok)
         }
     }
 
@@ -190,7 +190,7 @@ data class CartItem(
 ) {
     val subtotal: Long get() = customSubtotal ?: (hargaJual * qty)
     val diskonSubtotal: Long get() = diskonPerUnit.coerceAtLeast(0L) * qty
-    val displayQtyLabel: String get() = shareLabel.ifBlank { "${qty}x" }
+    val displayQtyLabel: String get() = shareLabel.ifBlank { "${com.example.util.Formatters.number(qty)}x" }
 }
 
 data class Customer(

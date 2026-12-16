@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.Formatters
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -231,7 +232,7 @@ fun ImageCropDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Zoom ${String.format(java.util.Locale.US, "%.1fx", zoom)}",
+                            text = "Zoom ${Formatters.decimal(zoom.toDouble(), 1)}x",
                             style = MaterialTheme.typography.labelMedium,
                             color = SlateTextPrimary
                         )

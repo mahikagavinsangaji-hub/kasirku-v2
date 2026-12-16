@@ -1131,10 +1131,10 @@ fun SyncStatusPill(
             WarningAmberContainer,
             WarningAmber,
             Icons.Default.CloudOff,
-            "Pastikan jaringan internet ada ($pendingCount)"
+            "Pastikan jaringan internet ada (${Formatters.number(pendingCount)})"
         )
         pendingCount > 0 -> QuadPill(
-            WarningAmberContainer, WarningAmber, Icons.Default.CloudOff, "$pendingCount Antrean"
+            WarningAmberContainer, WarningAmber, Icons.Default.CloudOff, "${Formatters.number(pendingCount)} Antrean"
         )
         syncStatus is SyncStatus.OfflinePending -> QuadPill(
             WarningAmberContainer,
@@ -1599,7 +1599,7 @@ fun OfflineModeBanner(
                 )
                     Text(
                         text = if (pendingCount > 0) {
-                            "Pastikan jaringan internet ada • $pendingCount data tersimpan aman & akan sinkron otomatis saat koneksi stabil"
+                            "Pastikan jaringan internet ada • ${Formatters.number(pendingCount)} data tersimpan aman & akan sinkron otomatis saat koneksi stabil"
                         } else {
                             "Pastikan jaringan internet ada • Data tersimpan aman di perangkat & sinkron otomatis"
                         },

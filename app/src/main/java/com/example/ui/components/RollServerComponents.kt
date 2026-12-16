@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.Formatters
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -299,7 +300,7 @@ fun TopBarRollBalanceChip(
     val compactLabel = when {
         isExpiredOrDeleted -> stringResource(R.string.roll_chip_login_short)
         isUnlimited -> stringResource(R.string.roll_chip_unlimited_short)
-        else -> "$mainRolls + $reserveRolls"
+        else -> "${Formatters.number(mainRolls)} + ${Formatters.number(reserveRolls)}"
     }
 
     Box(modifier = modifier) {
@@ -545,7 +546,7 @@ fun TopBarRollBalanceChip(
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
-                                        text = "${rollState.rollBalance}",
+                                        text = Formatters.number(rollState.rollBalance),
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = PrimaryBlue,
@@ -569,7 +570,7 @@ fun TopBarRollBalanceChip(
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
-                                        text = "${rollState.reserveRollBalance}",
+                                        text = Formatters.number(rollState.reserveRollBalance),
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = SlateTextPrimary,
@@ -599,7 +600,7 @@ fun TopBarRollBalanceChip(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = if (isUnlimited) "UNLIMITED" else "$remaining Rol",
+                                    text = if (isUnlimited) "UNLIMITED" else "${Formatters.number(remaining)} Rol",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isUnlimited) SuccessGreen else if (remaining > 0) PrimaryBlue else DangerRed,
@@ -655,7 +656,7 @@ fun TopBarRollBalanceChip(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "$outboxCount transaksi di antrean offline",
+                                    text = "${Formatters.number(outboxCount)} transaksi di antrean offline",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = OnWarningAmberContainer
@@ -824,7 +825,7 @@ fun RollMaintenanceHeaderBadge(
     if (!rollState.isLoggedIn() || !rollState.maintenanceMode) return
     val isUnlimited = rollState.isUnlimitedValid()
     val remaining = rollState.getEffectiveRemainingRolls()
-    val balanceLabel = if (isUnlimited) "UNLIMITED" else "$remaining Rol"
+    val balanceLabel = if (isUnlimited) "UNLIMITED" else "${Formatters.number(remaining)} Rol"
 
     Surface(
         color = WarningAmberContainer,
@@ -957,7 +958,7 @@ fun FrozenHeaderStoreAndRollStrip(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "Rol: $mainRolls",
+                                text = "Rol: ${Formatters.number(mainRolls)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (mainRolls <= 0) DangerRed else OnPrimaryBlueContainer,
@@ -982,7 +983,7 @@ fun FrozenHeaderStoreAndRollStrip(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "Cadangan: $reserveRolls",
+                                text = "Cadangan: ${Formatters.number(reserveRolls)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isLowMainOrTotal) OnWarningAmberContainer else SlateTextPrimary,

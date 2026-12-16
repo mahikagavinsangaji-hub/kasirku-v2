@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.Formatters
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,7 +96,7 @@ fun PostLoginProfileSummaryDialog(
     val accountIdentifier = user.email.ifBlank { user.username }.ifBlank { "-" }
     val rollSummary = when {
         rollState.isUnlimitedValid() -> "Unlimited Aktif"
-        rollState.isLoggedIn() -> "${rollState.rollBalance} Rol Utama • ${rollState.reserveRollBalance} Rol Cadangan"
+        rollState.isLoggedIn() -> "${Formatters.number(rollState.rollBalance)} Rol Utama • ${Formatters.number(rollState.reserveRollBalance)} Rol Cadangan"
         else -> "Sinkron otomatis saat online"
     }
 

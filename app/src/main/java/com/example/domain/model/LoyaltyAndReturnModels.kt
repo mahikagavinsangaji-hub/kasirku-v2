@@ -197,7 +197,7 @@ object LoyaltyCalculator {
             return VoucherValidationResult(
                 false,
                 0L,
-                "Minimal belanja untuk voucher ini Rp ${voucher.minPurchase}."
+                "Minimal belanja untuk voucher ini ${com.example.util.Formatters.rupiah(voucher.minPurchase)}."
             )
         }
         if (subtotal <= 0L || voucher.discountValue <= 0L) {

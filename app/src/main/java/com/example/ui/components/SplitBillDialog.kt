@@ -245,7 +245,7 @@ fun SplitBillOrderDialog(
         }
         val alreadyOrderedQty = lines.filter { it.productId == product.id }.sumOf { it.totalUnits }
         if (!product.isUnlimitedStock && alreadyOrderedQty >= product.stok) {
-            inlineAlert = "Stok '${product.namaProduk}' tersisa ${product.stok} ${product.satuan}."
+            inlineAlert = "Stok '${product.namaProduk}' tersisa ${Formatters.number(product.stok)} ${product.satuan}."
             return
         }
         val disc = activeDiscountMap[product.id]
@@ -301,7 +301,7 @@ fun SplitBillOrderDialog(
             val otherLinesQty = lines.filter { it.productId == line.productId && it.lineId != line.lineId }
                 .sumOf { it.totalUnits }
             if (stock >= 0 && (otherLinesQty + nextQty) > stock) {
-                inlineAlert = "Stok '${line.namaProduk}' maksimal $stock ${line.satuan}."
+                inlineAlert = "Stok '${line.namaProduk}' maksimal ${Formatters.number(stock)} ${line.satuan}."
                 return
             }
         }
@@ -557,7 +557,7 @@ fun SplitBillOrderDialog(
                                                                 )
                                                             }
                                                             Text(
-                                                                text = if (personAllocatedCount > 0) "${person.name} ($personAllocatedCount)" else person.name,
+                                                                text = if (personAllocatedCount > 0) "${person.name} (${Formatters.number(personAllocatedCount)})" else person.name,
                                                                 style = MaterialTheme.typography.labelLarge,
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 color = if (isActive) OnBrandWhite else SlateTextPrimary
@@ -736,7 +736,7 @@ fun SplitBillOrderDialog(
                                                             Icon(Icons.Default.Remove, contentDescription = "Kurangi qty ${line.namaProduk}")
                                                         }
                                                         Text(
-                                                            text = "${line.totalUnits}",
+                                                            text = Formatters.number(line.totalUnits),
                                                             style = MaterialTheme.typography.titleSmall,
                                                             fontWeight = FontWeight.Bold,
                                                             color = PrimaryBlue,
@@ -777,7 +777,7 @@ fun SplitBillOrderDialog(
                                                     Text(
                                                         text = when {
                                                             assignedSummary.isEmpty() -> "Belum ada pemesan — pilih Pindah atau Patungan"
-                                                            !isValidLine -> "Porsi belum pas (${SplitBillCalculator.formatShareUnits(shareSum, line.satuan)} / ${line.totalUnits} ${line.satuan}): " + assignedSummary.joinToString(" • ")
+                                                            !isValidLine -> "Porsi belum pas (${SplitBillCalculator.formatShareUnits(shareSum, line.satuan)} / ${Formatters.number(line.totalUnits)} ${line.satuan}): " + assignedSummary.joinToString(" • ")
                                                             else -> assignedSummary.joinToString(" • ")
                                                         },
                                                         style = MaterialTheme.typography.labelMedium,
@@ -1071,6 +1071,8 @@ fun SplitBillOrderDialog(
                                                         value = singlePaidText,
                                                         onValueChange = { raw -> singlePaidText = raw.filter { it.isDigit() } },
                                                         label = { Text("Uang Dibayar (Rp)") },
+                                                        prefix = { Text("Rp ") },
+                                                        visualTransformation = IndonesianNumberVisualTransformation,
                                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                         singleLine = true,
                                                         modifier = Modifier.weight(1f).testTag("split_single_paid_input"),
@@ -1186,6 +1188,8 @@ fun SplitBillOrderDialog(
                                                                 multiPaidTextById = multiPaidTextById + (person.id to clean)
                                                             },
                                                             label = { Text("Bayar Tunai ${alloc.name}") },
+                                                            prefix = { Text("Rp ") },
+                                                            visualTransformation = IndonesianNumberVisualTransformation,
                                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                             singleLine = true,
                                                             modifier = Modifier.weight(1f).testTag("split_multi_paid_$idx"),
@@ -1337,7 +1341,7 @@ fun SplitBillOrderDialog(
                         )
                     } else {
                         Text(
-                            text = "Pilih pemesan baru untuk seluruh ${targetLine.totalUnits} ${targetLine.satuan} item ini:",
+                            text = "Pilih pemesan baru untuk seluruh ${Formatters.number(targetLine.totalUnits)} ${targetLine.satuan} item ini:",
                             style = MaterialTheme.typography.bodySmall,
                             color = SlateTextSecondary
                         )
@@ -1503,7 +1507,7 @@ private fun SplitProductPickerDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${Formatters.rupiah(finalPrice)}/${product.satuan} • Sisa: ${if (product.isUnlimitedStock) "∞" else "$remainingStock"}",
+                                        text = "${Formatters.rupiah(finalPrice)}/${product.satuan} • Sisa: ${if (product.isUnlimitedStock) "∞" else Formatters.number(remainingStock)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (outOfStock) DangerRed else SlateTextSecondary
                                     )
@@ -1515,7 +1519,7 @@ private fun SplitProductPickerDialog(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier.height(36.dp)
                                 ) {
-                                    Text(if (usedQty > 0) "+1 ($usedQty)" else "+ Tambah", maxLines = 1)
+                                    Text(if (usedQty > 0) "+1 (${Formatters.number(usedQty)})" else "+ Tambah", maxLines = 1)
                                 }
                             }
                         }
@@ -1548,7 +1552,7 @@ private fun SplitLineShareDialog(
         mutableStateOf(
             participants.associate { p ->
                 val initial = line.shares[p.id] ?: 0.0
-                val text = if (initial <= 0.0001) "" else String.format(Locale.US, "%.2f", initial).trimEnd('0').trimEnd('.')
+                val text = if (initial <= 0.0001) "" else Formatters.decimal(initial, 2)
                 p.id to text
             }
         )
@@ -1578,7 +1582,7 @@ private fun SplitLineShareDialog(
             Column {
                 Text("Patungan / Bagi Item", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "${line.namaProduk} (${line.totalUnits} ${line.satuan} = ${Formatters.rupiah(line.unitPrice * line.totalUnits)})",
+                    text = "${line.namaProduk} (${Formatters.number(line.totalUnits)} ${line.satuan} = ${Formatters.rupiah(line.unitPrice * line.totalUnits)})",
                     style = MaterialTheme.typography.bodySmall,
                     color = SlateTextSecondary
                 )
@@ -1599,7 +1603,7 @@ private fun SplitLineShareDialog(
                     FilterChip(
                         selected = !shareModeEven,
                         onClick = { shareModeEven = false },
-                        label = { Text("Porsi Manual (0.5)") },
+                        label = { Text("Porsi Manual (0,5)") },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1643,7 +1647,7 @@ private fun SplitLineShareDialog(
                     }
                 } else {
                     Text(
-                        text = "Atur porsi per pemesan (total harus = ${line.totalUnits} ${line.satuan}):",
+                        text = "Atur porsi per pemesan (total harus = ${Formatters.number(line.totalUnits)} ${line.satuan}):",
                         style = MaterialTheme.typography.labelMedium,
                         color = SlateTextSecondary
                     )
@@ -1658,12 +1662,12 @@ private fun SplitLineShareDialog(
                             OutlinedButton(
                                 onClick = {
                                     val next = (currentVal - 0.5).coerceAtLeast(0.0)
-                                    val formatted = if (next <= 0.0) "" else String.format(Locale.US, "%.2f", next).trimEnd('0').trimEnd('.')
+                                    val formatted = if (next <= 0.0) "" else Formatters.decimal(next, 2)
                                     manualShareTextById = manualShareTextById + (person.id to formatted)
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier.height(38.dp)
-                            ) { Text("-0.5") }
+                            ) { Text("-0,5") }
                             OutlinedTextField(
                                 value = manualShareTextById[person.id] ?: "",
                                 onValueChange = { raw ->
@@ -1679,12 +1683,12 @@ private fun SplitLineShareDialog(
                             OutlinedButton(
                                 onClick = {
                                     val next = currentVal + 0.5
-                                    val formatted = String.format(Locale.US, "%.2f", next).trimEnd('0').trimEnd('.')
+                                    val formatted = Formatters.decimal(next, 2)
                                     manualShareTextById = manualShareTextById + (person.id to formatted)
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier.height(38.dp)
-                            ) { Text("+0.5") }
+                            ) { Text("+0,5") }
                         }
                     }
                 }
@@ -1698,7 +1702,7 @@ private fun SplitLineShareDialog(
                         text = if (isValid) {
                             "Pembagian valid: ${SplitBillCalculator.formatShareUnits(totalAllocated, line.satuan)}"
                         } else {
-                            "Terbagi ${SplitBillCalculator.formatShareUnits(totalAllocated, line.satuan)} / ${line.totalUnits} ${line.satuan}"
+                            "Terbagi ${SplitBillCalculator.formatShareUnits(totalAllocated, line.satuan)} / ${Formatters.number(line.totalUnits)} ${line.satuan}"
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.util.Formatters
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -660,7 +661,7 @@ fun LowRollWarningDialog(
                 }
 
                 Text(
-                    text = "Sisa Rol Tinggal $remainingRolls",
+                    text = "Sisa Rol Tinggal ${Formatters.number(remainingRolls)}",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary,

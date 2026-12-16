@@ -98,12 +98,9 @@ object SplitBillCalculator {
     fun formatShareUnits(units: Double, satuan: String): String {
         val roundedInt = units.roundToInt()
         val qtyText = if (abs(units - roundedInt) < 0.005) {
-            roundedInt.toString()
+            com.example.util.Formatters.number(roundedInt)
         } else {
-            val formatted = String.format(Locale.US, "%.2f", units)
-                .trimEnd('0')
-                .trimEnd('.')
-            formatted.ifBlank { "0" }
+            com.example.util.Formatters.decimal(units, maxFractionDigits = 2)
         }
         val cleanUnit = satuan.trim().ifBlank { "pcs" }
         return "$qtyText $cleanUnit"
@@ -179,7 +176,7 @@ object SplitBillCalculator {
             }
             val sumShares = positiveShares.values.sum()
             if (abs(sumShares - line.totalUnits.toDouble()) > 0.02) {
-                return "Pembagian porsi '${line.namaProduk}' (${formatShareUnits(sumShares, line.satuan)}) belum sesuai jumlah (${line.totalUnits} ${line.satuan})."
+                return "Pembagian porsi '${line.namaProduk}' (${formatShareUnits(sumShares, line.satuan)}) belum sesuai jumlah (${com.example.util.Formatters.number(line.totalUnits)} ${line.satuan})."
             }
 
             requestedQtyByProduct[line.productId] = (requestedQtyByProduct[line.productId] ?: 0) + line.totalUnits
@@ -192,7 +189,7 @@ object SplitBillCalculator {
                 ?: input.lines.firstOrNull { it.productId == productId }?.maxStock
             if (stock != null && stock >= 0 && reqQty > stock) {
                 val pName = productNameById[productId] ?: "Produk"
-                return "Stok '$pName' tidak mencukupi (tersedia $stock, dipesan $reqQty)."
+                return "Stok '$pName' tidak mencukupi (tersedia ${com.example.util.Formatters.number(stock)}, dipesan ${com.example.util.Formatters.number(reqQty)})."
             }
         }
 

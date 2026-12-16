@@ -246,7 +246,7 @@ fun ReceiptPreviewDialog(
 
                         if (hasItemizedSplit) {
                             Text(
-                                text = "RINCIAN PER PEMESAN (${splits.size} Orang)",
+                                text = "RINCIAN PER PEMESAN (${Formatters.number(splits.size)} Orang)",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
@@ -309,7 +309,7 @@ fun ReceiptPreviewDialog(
                                     ReceiptLine(splitMeta.serviceLabel, "+${Formatters.rupiah(splitMeta.serviceFee)}")
                                 }
                                 if (splitMeta.taxAmount > 0L) {
-                                    ReceiptLine("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)", "+${Formatters.rupiah(splitMeta.taxAmount)}")
+                                    ReceiptLine("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent, 2)})", "+${Formatters.rupiah(splitMeta.taxAmount)}")
                                 }
                             }
                             ReceiptLine("GRAND TOTAL", Formatters.rupiah(transaction.totalHarga), bold = true)
@@ -350,7 +350,7 @@ fun ReceiptPreviewDialog(
                                     )
                                     if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                                         ReceiptLine(
-                                            "  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}",
+                                            "  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}",
                                             Formatters.rupiah(item.hargaAsli * item.qty)
                                         )
                                         ReceiptLine(
@@ -359,7 +359,7 @@ fun ReceiptPreviewDialog(
                                         )
                                     } else {
                                         ReceiptLine(
-                                            "  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}",
+                                            "  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}",
                                             Formatters.rupiah(item.subtotal)
                                         )
                                     }
@@ -391,14 +391,14 @@ fun ReceiptPreviewDialog(
                                         ReceiptLine("Voucher ($voucherCode)", "-${Formatters.rupiah(voucherDisc)}")
                                     }
                                     if (ptsDisc > 0L) {
-                                        ReceiptLine("Tukar $ptsRedeemed Poin", "-${Formatters.rupiah(ptsDisc)}")
+                                        ReceiptLine("Tukar ${Formatters.number(ptsRedeemed)} Poin", "-${Formatters.rupiah(ptsDisc)}")
                                     }
                                 }
                                 if (splitMeta.serviceFee > 0L) {
                                     ReceiptLine(splitMeta.serviceLabel, "+${Formatters.rupiah(splitMeta.serviceFee)}")
                                 }
                                 if (splitMeta.taxAmount > 0L) {
-                                    ReceiptLine("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)", "+${Formatters.rupiah(splitMeta.taxAmount)}")
+                                    ReceiptLine("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent, 2)})", "+${Formatters.rupiah(splitMeta.taxAmount)}")
                                 }
                                 if (creditUsed > 0L) {
                                     ReceiptLine("Saldo Kredit", "-${Formatters.rupiah(creditUsed)}")
@@ -413,7 +413,7 @@ fun ReceiptPreviewDialog(
                                 DashedDivider()
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "Bayar Terpisah (${splits.size} Orang)",
+                                    text = "Bayar Terpisah (${Formatters.number(splits.size)} Orang)",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
@@ -443,7 +443,7 @@ fun ReceiptPreviewDialog(
                                     if (tierName.isNotBlank()) append("Member $tierName")
                                     if (ptsEarned > 0) {
                                         if (isNotEmpty()) append(" • ")
-                                        append("+$ptsEarned Poin Loyalty")
+                                        append("+${Formatters.number(ptsEarned)} Poin Loyalty")
                                     }
                                 }
                                 Text(
