@@ -269,28 +269,12 @@ fun TopBarRollBalanceChip(
     val outboxCount = rollState.outbox.size
     val isLowRoll = isLoggedIn && !isUnlimited && remaining in 1..RollServerConfig.LOW_ROLL_WARNING_THRESHOLD
 
-    val chipBg = when {
-        isExpiredOrDeleted -> DangerRedContainer
-        isMaintenance -> WarningAmberContainer
-        isUnlimited -> SuccessGreenContainer
-        remaining <= 0 -> DangerRedContainer
-        isLowRoll -> WarningAmberContainer
-        else -> SlateBackground
-    }
-    val chipBorder = when {
-        isExpiredOrDeleted -> DangerRed.copy(alpha = 0.65f)
-        isMaintenance -> WarningAmber.copy(alpha = 0.75f)
-        isUnlimited -> SuccessGreen.copy(alpha = 0.55f)
-        remaining <= 0 -> DangerRed.copy(alpha = 0.55f)
-        isLowRoll -> WarningAmber.copy(alpha = 0.55f)
-        else -> SlateBorder
-    }
     val chipTextColor = when {
         isExpiredOrDeleted -> DangerRed
-        isMaintenance -> OnWarningAmberContainer
-        isUnlimited -> OnSuccessGreenContainer
+        isMaintenance -> WarningAmber
+        isUnlimited -> SuccessGreen
         remaining <= 0 -> DangerRed
-        isLowRoll -> OnWarningAmberContainer
+        isLowRoll -> WarningAmber
         else -> SlateTextPrimary
     }
 
@@ -306,60 +290,53 @@ fun TopBarRollBalanceChip(
         Box(
             modifier = Modifier
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button) { menuExpanded = true }
-                .padding(vertical = 4.dp, horizontal = 2.dp)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
                 .testTag("topbar_roll_balance_chip"),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
-                color = chipBg,
-                border = BorderStroke(1.dp, chipBorder),
-                shape = RoundedCornerShape(12.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    RollBadgeLogo(size = 18.dp)
-                    if (isMaintenance) {
-                        Icon(
-                            imageVector = Icons.Default.WarningAmber,
-                            contentDescription = stringResource(R.string.roll_maintenance_banner, outboxCount),
-                            tint = WarningAmber,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                    Text(
-                        text = compactLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = chipTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (outboxCount > 0) {
-                        Surface(
-                            color = WarningAmber,
-                            shape = CircleShape
-                        ) {
-                            Text(
-                                text = outboxCount.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = OnBrandWhite,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
+                RollBadgeLogo(size = 18.dp)
+                if (isMaintenance) {
                     Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.roll_dropdown_cd),
-                        tint = chipTextColor,
+                        imageVector = Icons.Default.WarningAmber,
+                        contentDescription = stringResource(R.string.roll_maintenance_banner, outboxCount),
+                        tint = WarningAmber,
                         modifier = Modifier.size(14.dp)
                     )
                 }
+                Text(
+                    text = compactLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = chipTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (outboxCount > 0) {
+                    Surface(
+                        color = WarningAmber,
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = outboxCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OnBrandWhite,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.roll_dropdown_cd),
+                    tint = chipTextColor,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
 

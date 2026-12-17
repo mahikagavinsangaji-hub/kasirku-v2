@@ -1122,19 +1122,16 @@ fun SyncStatusPill(
 ) {
     val iconSpec = when {
         !isCloudConnected -> SyncIconSpec(
-            bg = SlateSurfaceVariant,
             fg = SlateTextMuted,
             icon = Icons.Default.CloudOff,
             description = "Cloud Belum Terhubung"
         )
         syncStatus is SyncStatus.Syncing -> SyncIconSpec(
-            bg = PrimaryBlueContainer,
             fg = PrimaryBlue,
             icon = Icons.Default.CloudSync,
             description = "Sedang sinkronisasi"
         )
         pendingCount > 0 || syncStatus is SyncStatus.OfflinePending || syncStatus is SyncStatus.Error -> SyncIconSpec(
-            bg = WarningAmberContainer,
             fg = WarningAmber,
             icon = Icons.Default.CloudOff,
             description = if (pendingCount > 0) {
@@ -1144,24 +1141,17 @@ fun SyncStatusPill(
             }
         )
         syncStatus is SyncStatus.Synced -> SyncIconSpec(
-            bg = SuccessGreenContainer,
             fg = SuccessGreen,
             icon = Icons.Default.CloudDone,
             description = "Cloud Terhubung (${syncStatus.timestampLabel})"
         )
         else -> SyncIconSpec(
-            bg = SlateSurfaceVariant,
             fg = SlateTextSecondary,
             icon = Icons.Default.CloudDone,
             description = "Cloud Siap"
         )
     }
 
-    val animatedBg by animateColorAsState(
-        targetValue = iconSpec.bg,
-        animationSpec = tween(250),
-        label = "sync_pill_bg"
-    )
     val animatedFg by animateColorAsState(
         targetValue = iconSpec.fg,
         animationSpec = tween(250),
@@ -1175,36 +1165,24 @@ fun SyncStatusPill(
             .size(48.dp)
             .testTag("sync_status_pill")
     ) {
-        Surface(
-            color = animatedBg,
-            border = BorderStroke(1.dp, if (!isCloudConnected) SlateBorder else animatedFg.copy(alpha = 0.25f)),
-            shape = CircleShape
-        ) {
-            Box(
-                modifier = Modifier.padding(8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSyncingNow) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = animatedFg
-                    )
-                } else {
-                    Icon(
-                        imageVector = iconSpec.icon,
-                        contentDescription = iconSpec.description,
-                        tint = animatedFg,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+        if (isSyncingNow) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = animatedFg
+            )
+        } else {
+            Icon(
+                imageVector = iconSpec.icon,
+                contentDescription = iconSpec.description,
+                tint = animatedFg,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
 
 private data class SyncIconSpec(
-    val bg: Color,
     val fg: Color,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val description: String
