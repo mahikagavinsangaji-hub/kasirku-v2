@@ -70,7 +70,7 @@ data class EkonomProDocument(
         rows.forEach { r ->
             out.add(
                 listOf(
-                    r.no.toString(),
+                    Formatters.number(r.no),
                     r.tanggalWaktu,
                     r.kodeReferensi,
                     r.keteranganItem,
@@ -88,7 +88,7 @@ data class EkonomProDocument(
             listOf(
                 summaryLabel,
                 periodeCetak,
-                "${rows.size} Baris",
+                "${Formatters.number(rows.size)} Baris",
                 "Laba/Rugi Bersih: ${EkonomProReport.formatRp(kpi.labaRugiBersih)}",
                 "${Formatters.number(kpi.jumlahTransaksi.toLong())} Transaksi",
                 Formatters.number(totalKuantitas),

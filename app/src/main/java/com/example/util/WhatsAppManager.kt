@@ -129,7 +129,7 @@ object WhatsAppManager {
         val ptsEarned = transaction.parsePointsEarned()
 
         if (hasItemizedSplit) {
-            sb.appendLine("*RINCIAN PER PEMESAN (${splits.size} Org):*")
+            sb.appendLine("*RINCIAN PER PEMESAN (${Formatters.number(splits.size)} Org):*")
             splits.forEachIndexed { idx, sp ->
                 val methodSuffix = if (splitMeta.paymentMode == "SINGLE") "" else " [${sp.method}]"
                 sb.appendLine("*${idx + 1}. ${sp.payerName}$methodSuffix*")
@@ -150,7 +150,7 @@ object WhatsAppManager {
                 sb.appendLine("Subtotal Item : ${Formatters.rupiah(itemsSubTotal)}")
                 if (totalDiskon > 0L) sb.appendLine("Total Diskon  : -${Formatters.rupiah(totalDiskon)}")
                 if (splitMeta.serviceFee > 0L) sb.appendLine("${splitMeta.serviceLabel} : +${Formatters.rupiah(splitMeta.serviceFee)}")
-                if (splitMeta.taxAmount > 0L) sb.appendLine("${splitMeta.taxLabel} (${splitMeta.taxPercent}%): +${Formatters.rupiah(splitMeta.taxAmount)}")
+                if (splitMeta.taxAmount > 0L) sb.appendLine("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)}): +${Formatters.rupiah(splitMeta.taxAmount)}")
             }
             sb.appendLine("*GRAND TOTAL : ${Formatters.rupiah(transaction.totalHarga)}*")
             sb.appendLine("Rincian Pembayaran:")
@@ -170,11 +170,11 @@ object WhatsAppManager {
             parsedItems.forEach { item ->
                 sb.appendLine("• ${item.namaProduk}")
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
-                    sb.appendLine("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)} = ${Formatters.rupiah(item.hargaAsli * item.qty)}")
+                    sb.appendLine("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)} = ${Formatters.rupiah(item.hargaAsli * item.qty)}")
                     sb.appendLine("  Diskon (-${Formatters.rupiah(item.diskonPerUnit)}/ut) = -${Formatters.rupiah(item.diskonSubtotal)}")
                     sb.appendLine("  Subtotal = *${Formatters.rupiah(item.subtotal)}*")
                 } else {
-                    sb.appendLine("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)} = *${Formatters.rupiah(item.subtotal)}*")
+                    sb.appendLine("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)} = *${Formatters.rupiah(item.subtotal)}*")
                 }
             }
             sb.appendLine("--------------------------------")
@@ -189,10 +189,10 @@ object WhatsAppManager {
                     if (itemDisc > 0L) sb.appendLine("Diskon Produk : -${Formatters.rupiah(itemDisc)}")
                     if (tierDisc > 0L) sb.appendLine("Diskon ${tierName.ifBlank { "Member" }}: -${Formatters.rupiah(tierDisc)}")
                     if (voucherDisc > 0L) sb.appendLine("Voucher ($voucherCode): -${Formatters.rupiah(voucherDisc)}")
-                    if (ptsDisc > 0L) sb.appendLine("Tukar $ptsRedeemed Poin: -${Formatters.rupiah(ptsDisc)}")
+                    if (ptsDisc > 0L) sb.appendLine("Tukar ${Formatters.number(ptsRedeemed)} Poin: -${Formatters.rupiah(ptsDisc)}")
                 }
                 if (splitMeta.serviceFee > 0L) sb.appendLine("${splitMeta.serviceLabel} : +${Formatters.rupiah(splitMeta.serviceFee)}")
-                if (splitMeta.taxAmount > 0L) sb.appendLine("${splitMeta.taxLabel} (${splitMeta.taxPercent}%): +${Formatters.rupiah(splitMeta.taxAmount)}")
+                if (splitMeta.taxAmount > 0L) sb.appendLine("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)}): +${Formatters.rupiah(splitMeta.taxAmount)}")
                 if (creditUsed > 0L) sb.appendLine("Saldo Kredit  : -${Formatters.rupiah(creditUsed)}")
             }
             sb.appendLine("*TOTAL   : ${Formatters.rupiah(transaction.totalHarga)}*")
@@ -200,7 +200,7 @@ object WhatsAppManager {
             sb.appendLine("Kembali : ${Formatters.rupiah(transaction.kembalian)}")
             if (splits.isNotEmpty()) {
                 sb.appendLine("--------------------------------")
-                sb.appendLine("*Bayar Terpisah (${splits.size} Org):*")
+                sb.appendLine("*Bayar Terpisah (${Formatters.number(splits.size)} Org):*")
                 splits.forEach { sp ->
                     val notePart = if (sp.note.isNotBlank()) " (${sp.note})" else ""
                     sb.appendLine("• ${sp.payerName}$notePart [${sp.method}]: *${Formatters.rupiah(sp.amount)}*")
@@ -214,7 +214,7 @@ object WhatsAppManager {
                 if (tierName.isNotBlank()) append("Member: $tierName")
                 if (ptsEarned > 0) {
                     if (isNotEmpty()) append(" • ")
-                    append("+$ptsEarned Poin Loyalty")
+                    append("+${Formatters.number(ptsEarned)} Poin Loyalty")
                 }
             }
             sb.appendLine(loyaltyTxt)
@@ -551,7 +551,7 @@ object WhatsAppManager {
         y += 28f
 
         if (hasItemizedSplit) {
-            canvas.drawText("RINCIAN PER PEMESAN (${splits.size} Org)", pad, y, boldLeft)
+            canvas.drawText("RINCIAN PER PEMESAN (${Formatters.number(splits.size)} Org)", pad, y, boldLeft)
             y += 26f
             splits.forEachIndexed { idx, sp ->
                 val title = if (splitMeta.paymentMode == "SINGLE") {
@@ -608,7 +608,7 @@ object WhatsAppManager {
                     y += 24f
                 }
                 if (splitMeta.taxAmount > 0L) {
-                    canvas.drawText("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)".take(26), pad, y, leftPaint)
+                    canvas.drawText("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})".take(26), pad, y, leftPaint)
                     canvas.drawText("+${Formatters.rupiah(splitMeta.taxAmount)}", width - pad, y, rightPaint)
                     y += 24f
                 }
@@ -643,14 +643,14 @@ object WhatsAppManager {
                 canvas.drawText(item.namaProduk.take(36), pad, y, boldLeft)
                 y += 24f
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
-                    canvas.drawText("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", pad, y, leftPaint)
+                    canvas.drawText("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", pad, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.hargaAsli * item.qty), width - pad, y, rightPaint)
                     y += 22f
                     canvas.drawText("  Diskon (-${Formatters.rupiah(item.diskonPerUnit)}/ut)", pad, y, leftPaint)
                     canvas.drawText("-${Formatters.rupiah(item.diskonSubtotal)}", width - pad, y, rightPaint)
                     y += 26f
                 } else {
-                    canvas.drawText("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", pad, y, leftPaint)
+                    canvas.drawText("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", pad, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.subtotal), width - pad, y, rightPaint)
                     y += 28f
                 }
@@ -688,7 +688,7 @@ object WhatsAppManager {
                         y += 24f
                     }
                     if (ptsDisc > 0L) {
-                        canvas.drawText("Tukar $ptsRedeemed Poin".take(26), pad, y, leftPaint)
+                        canvas.drawText("Tukar ${Formatters.number(ptsRedeemed)} Poin".take(26), pad, y, leftPaint)
                         canvas.drawText("-${Formatters.rupiah(ptsDisc)}", width - pad, y, rightPaint)
                         y += 24f
                     }
@@ -699,7 +699,7 @@ object WhatsAppManager {
                     y += 24f
                 }
                 if (splitMeta.taxAmount > 0L) {
-                    canvas.drawText("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)".take(26), pad, y, leftPaint)
+                    canvas.drawText("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})".take(26), pad, y, leftPaint)
                     canvas.drawText("+${Formatters.rupiah(splitMeta.taxAmount)}", width - pad, y, rightPaint)
                     y += 24f
                 }
@@ -721,7 +721,7 @@ object WhatsAppManager {
             if (splits.isNotEmpty()) {
                 canvas.drawLine(pad, y, width - pad, y, dividerPaint)
                 y += 26f
-                canvas.drawText("Bayar Terpisah (${splits.size} Org)", pad, y, boldLeft)
+                canvas.drawText("Bayar Terpisah (${Formatters.number(splits.size)} Org)", pad, y, boldLeft)
                 y += 24f
                 splits.forEach { sp ->
                     val title = if (sp.note.isNotBlank()) "${sp.payerName} (${sp.note})" else sp.payerName
@@ -740,7 +740,7 @@ object WhatsAppManager {
                 if (tierName.isNotBlank()) append("Member: $tierName")
                 if (ptsEarned > 0) {
                     if (isNotEmpty()) append(" • ")
-                    append("+$ptsEarned Poin")
+                    append("+${Formatters.number(ptsEarned)} Poin")
                 }
             }
             canvas.drawLine(pad, y, width - pad, y, dividerPaint)

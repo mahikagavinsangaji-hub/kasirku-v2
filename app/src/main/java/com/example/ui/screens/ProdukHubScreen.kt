@@ -174,14 +174,14 @@ fun ProdukHubScreen(
                 title = "Daftar Produk",
                 subtitle = "Kelola katalog barang, harga beli/jual, barcode, dan foto.",
                 icon = Icons.Default.Inventory2,
-                badgeText = "${products.size} SKU"
+                badgeText = "${Formatters.number(products.size)} SKU"
             ),
             ProdukMenuOption(
                 subPage = ProdukSubPage.GUDANG,
                 title = "Gudang",
                 subtitle = "Barang masuk, stok keluar, stock opname, dan supplier.",
                 icon = Icons.Default.LocalShipping,
-                badgeText = if (lowOrOutCount > 0) "$lowOrOutCount Perlu Cek" else "Aman",
+                badgeText = if (lowOrOutCount > 0) "${Formatters.number(lowOrOutCount)} Perlu Cek" else "Aman",
                 badgeColor = if (lowOrOutCount > 0) WarningAmber else SuccessGreen
             ),
             ProdukMenuOption(
@@ -189,7 +189,7 @@ fun ProdukHubScreen(
                 title = "Diskon",
                 subtitle = "Atur potongan persen atau nominal per produk.",
                 icon = Icons.Default.LocalOffer,
-                badgeText = if (activeDiscountsCount > 0) "$activeDiscountsCount Aktif" else "",
+                badgeText = if (activeDiscountsCount > 0) "${Formatters.number(activeDiscountsCount)} Aktif" else "",
                 badgeColor = SuccessGreen
             )
         )
@@ -200,7 +200,7 @@ fun ProdukHubScreen(
                 title = "Produk Terjual",
                 subtitle = "Rekap jumlah unit terjual, omzet, dan profit per barang.",
                 icon = Icons.Default.ShoppingBag,
-                badgeText = if (soldTodayQty > 0) "$soldTodayQty Hari Ini" else ""
+                badgeText = if (soldTodayQty > 0) "${Formatters.number(soldTodayQty)} Hari Ini" else ""
             ),
             ProdukMenuOption(
                 subPage = ProdukSubPage.RIWAYAT_STOK,
@@ -213,7 +213,7 @@ fun ProdukHubScreen(
                 title = "Masa Berlaku Produk",
                 subtitle = "Pantau barang kedaluwarsa & mendekati expired.",
                 icon = Icons.Default.EventBusy,
-                badgeText = if (nearOrExpiredCount > 0) "$nearOrExpiredCount Peringatan" else "",
+                badgeText = if (nearOrExpiredCount > 0) "${Formatters.number(nearOrExpiredCount)} Peringatan" else "",
                 badgeColor = DangerRed
             )
         )
@@ -521,7 +521,7 @@ fun ProdukTerjualReportView(viewModel: KasirViewModel) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Total Unit Terjual", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
-                                Text("$totalUnits pcs/unit", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                                Text("${Formatters.number(totalUnits)} pcs/unit", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
                             }
                             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                                 Text("Total Omzet Produk", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
@@ -571,7 +571,7 @@ fun ProdukTerjualReportView(viewModel: KasirViewModel) {
             item {
                 val totalMargin = if (totalRevenue > 0L) (totalProfit * 100.0) / totalRevenue else 0.0
                 EconomicTableCard(
-                    title = "Tabel Penjualan Produk (${skuRows.size} SKU)",
+                    title = "Tabel Penjualan Produk (${Formatters.number(skuRows.size)} SKU)",
                     subtitle = "Analisis Omzet, HPP, Laba Kotor & Margin per Produk",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 660.dp
@@ -600,12 +600,12 @@ fun ProdukTerjualReportView(viewModel: KasirViewModel) {
                                     modifier = Modifier.weight(0.28f)
                                 )
                                 EconomicNumericCell("${Formatters.number(row.qty.toLong())} ${row.unit}", Modifier.weight(0.11f))
-                                EconomicNumericCell("${row.transactionCount}", Modifier.weight(0.08f), SlateTextSecondary)
+                                EconomicNumericCell(Formatters.number(row.transactionCount), Modifier.weight(0.08f), SlateTextSecondary)
                                 EconomicNumericCell(Formatters.number(row.revenue), Modifier.weight(0.16f), PrimaryBlue, FontWeight.SemiBold)
                                 EconomicNumericCell(Formatters.number(row.estimatedCogs), Modifier.weight(0.14f), SlateTextSecondary)
                                 EconomicNumericCell(Formatters.number(row.grossProfit), Modifier.weight(0.14f), if (row.grossProfit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
                                 EconomicNumericCell(
-                                    text = "${String.format(Locale.US, "%.1f", row.marginPct)}%",
+                                    text = Formatters.percent(row.marginPct),
                                     color = if (row.grossProfit >= 0L) SuccessGreen else DangerRed,
                                     modifier = Modifier.weight(0.09f)
                                 )
@@ -618,7 +618,7 @@ fun ProdukTerjualReportView(viewModel: KasirViewModel) {
                             EconomicNumericCell(Formatters.number(totalRevenue), Modifier.weight(0.16f), PrimaryBlue, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalCogs), Modifier.weight(0.14f), SlateTextPrimary, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalProfit), Modifier.weight(0.14f), if (totalProfit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
-                            EconomicNumericCell("${String.format(Locale.US, "%.1f", totalMargin)}%", Modifier.weight(0.09f), SuccessGreen, FontWeight.Bold)
+                            EconomicNumericCell(Formatters.percent(totalMargin), Modifier.weight(0.09f), SuccessGreen, FontWeight.Bold)
                         }
                     }
                 }
@@ -755,7 +755,7 @@ fun RiwayatStokReportView(viewModel: KasirViewModel) {
                     }
                 }
                 Text(
-                    text = "${combinedLogs.size} aktivitas perubahan stok tercatat",
+                    text = "${Formatters.number(combinedLogs.size)} aktivitas perubahan stok tercatat",
                     style = MaterialTheme.typography.labelMedium,
                     color = SlateTextSecondary
                 )
@@ -777,7 +777,7 @@ fun RiwayatStokReportView(viewModel: KasirViewModel) {
             item {
                 val netQtyDelta = remember(combinedLogs) { combinedLogs.sumOf { it.qtyDelta } }
                 EconomicTableCard(
-                    title = "Buku Mutasi Stok (${combinedLogs.size} Aktivitas)",
+                    title = "Buku Mutasi Stok (${Formatters.number(combinedLogs.size)} Aktivitas)",
                     subtitle = "Pencatatan kronologis stok masuk, keluar, penjualan & opname",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 640.dp
@@ -822,13 +822,13 @@ fun RiwayatStokReportView(viewModel: KasirViewModel) {
                                     modifier = Modifier.weight(0.13f)
                                 )
                                 EconomicNumericCell(
-                                    text = "${if (isPositive) "+" else ""}${row.qtyDelta}",
+                                    text = Formatters.signedNumber(row.qtyDelta),
                                     color = if (isPositive) SuccessGreen else DangerRed,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(0.11f)
                                 )
                                 EconomicNumericCell(
-                                    text = "${row.stockBefore}->${row.stockAfter}",
+                                    text = "${Formatters.number(row.stockBefore)}->${Formatters.number(row.stockAfter)}",
                                     color = SlateTextSecondary,
                                     modifier = Modifier.weight(0.13f)
                                 )
@@ -845,12 +845,12 @@ fun RiwayatStokReportView(viewModel: KasirViewModel) {
                         EconomicTableFooterRow {
                             Text("NET MUTASI", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.63f))
                             EconomicNumericCell(
-                                text = "${if (netQtyDelta > 0) "+" else ""}$netQtyDelta",
+                                text = Formatters.signedNumber(netQtyDelta),
                                 color = if (netQtyDelta >= 0) SuccessGreen else DangerRed,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(0.11f)
                             )
-                            Text("${combinedLogs.size} log", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(0.26f))
+                            Text("${Formatters.number(combinedLogs.size)} log", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(0.26f))
                         }
                     }
                 }
@@ -972,7 +972,7 @@ fun MasaBerlakuProdukView(viewModel: KasirViewModel) {
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = if (atRiskCount > 0) "$atRiskCount SKU Kedaluwarsa / <= 7 Hari" else "Tidak Ada Risiko Kedaluwarsa Dekat",
+                                    text = if (atRiskCount > 0) "${Formatters.number(atRiskCount)} SKU Kedaluwarsa / <= 7 Hari" else "Tidak Ada Risiko Kedaluwarsa Dekat",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = if (atRiskCount > 0) DangerRed else SuccessGreen
@@ -1010,7 +1010,7 @@ fun MasaBerlakuProdukView(viewModel: KasirViewModel) {
                 }
                 EconomicTableCard(
                     title = "Tabel Masa Berlaku Produk ($filterTab)",
-                    subtitle = "${filtered.size} SKU • Nilai Modal Filter: ${Formatters.rupiah(filteredModalTotal)}",
+                    subtitle = "${Formatters.number(filtered.size)} SKU • Nilai Modal Filter: ${Formatters.rupiah(filteredModalTotal)}",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 650.dp
                 ) {
@@ -1027,10 +1027,10 @@ fun MasaBerlakuProdukView(viewModel: KasirViewModel) {
                     } else {
                         filtered.forEachIndexed { idx, (p, days, st) ->
                             val (badgeLabel, badgeFg, _) = when (st) {
-                                ProductExpiryState.EXPIRED -> Triple("Exp (${kotlin.math.abs(days ?: 0)}h lalu)", DangerRed, DangerRedContainer)
-                                ProductExpiryState.NEAR_EXPIRY -> Triple(if ((days ?: 0) == 0) "Exp Hari Ini" else "$days hr lagi", DangerRed, DangerRedContainer)
-                                ProductExpiryState.WARNING -> Triple("$days hr lagi", WarningAmber, WarningAmberContainer)
-                                ProductExpiryState.SAFE -> Triple("Aman ($days hr)", SuccessGreen, SuccessGreenContainer)
+                                ProductExpiryState.EXPIRED -> Triple("Exp (${Formatters.number(kotlin.math.abs(days ?: 0))}h lalu)", DangerRed, DangerRedContainer)
+                                ProductExpiryState.NEAR_EXPIRY -> Triple(if ((days ?: 0) == 0) "Exp Hari Ini" else "${Formatters.number(days ?: 0)} hr lagi", DangerRed, DangerRedContainer)
+                                ProductExpiryState.WARNING -> Triple("${Formatters.number(days ?: 0)} hr lagi", WarningAmber, WarningAmberContainer)
+                                ProductExpiryState.SAFE -> Triple("Aman (${Formatters.number(days ?: 0)} hr)", SuccessGreen, SuccessGreenContainer)
                                 ProductExpiryState.NONE -> Triple("Belum Diatur", SlateTextMuted, SlateSurfaceVariant)
                             }
                             val modalValue = if (p.isUnlimitedStock) 0L else p.hargaBeli * p.stok.coerceAtLeast(0)
@@ -1088,7 +1088,7 @@ fun MasaBerlakuProdukView(viewModel: KasirViewModel) {
                         EconomicTableFooterRow {
                             Text("TOTAL MODAL FILTER", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.70f))
                             EconomicNumericCell(Formatters.number(filteredModalTotal), Modifier.weight(0.15f), PrimaryBlue, FontWeight.Bold)
-                            Text("${filtered.size} SKU", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(0.15f))
+                            Text("${Formatters.number(filtered.size)} SKU", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary, textAlign = TextAlign.End, modifier = Modifier.weight(0.15f))
                         }
                     }
                 }

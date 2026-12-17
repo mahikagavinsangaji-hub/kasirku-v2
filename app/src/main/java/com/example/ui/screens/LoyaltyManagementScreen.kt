@@ -128,7 +128,7 @@ fun LoyaltyManagementScreen(viewModel: KasirViewModel) {
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Voucher (${promoVouchers.size})") },
+                    text = { Text("Voucher (${Formatters.number(promoVouchers.size)})") },
                     modifier = Modifier.testTag("loyalty_tab_vouchers")
                 )
                 Tab(
@@ -306,7 +306,7 @@ private fun PointsAutomationTab(
                     val sampleEarn = LoyaltyCalculator.computeEarnedPoints(100_000L, MemberTier.REGULER, previewConfig)
                     Surface(color = PrimaryBlueContainer.copy(alpha = 0.45f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Simulasi: Belanja Rp 100.000 (Reguler) dapat +$sampleEarn poin = senilai ${Formatters.rupiah(sampleEarn * previewConfig.redeemValuePerPointRp)}",
+                            text = "Simulasi: Belanja Rp 100.000 (Reguler) dapat +${Formatters.number(sampleEarn)} poin = senilai ${Formatters.rupiah(sampleEarn * previewConfig.redeemValuePerPointRp)}",
                             style = MaterialTheme.typography.labelMedium,
                             color = PrimaryBlue,
                             modifier = Modifier.padding(10.dp)
@@ -403,7 +403,7 @@ private fun VoucherPromoTab(
                 items(filtered, key = { it.id }) { v ->
                     val discountTxt = if (v.discountType == PromoVoucher.TYPE_NOMINAL) {
                         Formatters.rupiah(v.discountValue)
-                    } else "${v.discountValue}%" + if (v.maxDiscount > 0L) " (Maks ${Formatters.rupiah(v.maxDiscount)})" else ""
+                    } else "${Formatters.number(v.discountValue)}%" + if (v.maxDiscount > 0L) " (Maks ${Formatters.rupiah(v.maxDiscount)})" else ""
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = PureWhite),
@@ -426,7 +426,7 @@ private fun VoucherPromoTab(
                                 }
                                 Switch(checked = v.active, onCheckedChange = { onToggleVoucher(v) }, modifier = Modifier.testTag("voucher_toggle_${v.normalizedCode}"))
                             }
-                            val quotaTxt = if (v.quota <= 0) "Tanpa batas (${v.usedCount} terpakai)" else "${v.usedCount} / ${v.quota} terpakai"
+                            val quotaTxt = if (v.quota <= 0) "Tanpa batas (${Formatters.number(v.usedCount)} terpakai)" else "${Formatters.number(v.usedCount)} / ${Formatters.number(v.quota)} terpakai"
                             val expTxt = if (v.expiryDate.isBlank()) "Tanpa batas waktu" else "Exp ${v.expiryDate}"
                             Text(
                                 text = "Min. belanja ${Formatters.rupiah(v.minPurchase)} • Min. Tier ${MemberTier.fromRaw(v.minTier).label}",
@@ -497,13 +497,13 @@ private fun MemberTiersTab(
                 FilterChip(
                     selected = selectedTierFilter == null,
                     onClick = { selectedTierFilter = null },
-                    label = { Text("Semua (${customers.size})") }
+                    label = { Text("Semua (${Formatters.number(customers.size)})") }
                 )
                 MemberTier.entries.forEach { tier ->
                     FilterChip(
                         selected = selectedTierFilter == tier,
                         onClick = { selectedTierFilter = tier },
-                        label = { Text("${tier.label} (${tierCounts[tier] ?: 0})") },
+                        label = { Text("${tier.label} (${Formatters.number(tierCounts[tier] ?: 0)})") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = PrimaryBlue, selectedLabelColor = OnBrandWhite)
                     )
                 }
@@ -518,9 +518,9 @@ private fun MemberTiersTab(
                         Spacer(Modifier.width(8.dp))
                         Text("Aturan Tingkatan Member (Auto-Upgrade)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
-                    TierRuleEditorRow("Silver (${config.silverMultiplier}x poin)", silverSpend, { silverSpend = it }, silverDisc, { silverDisc = it })
-                    TierRuleEditorRow("Gold (${config.goldMultiplier}x poin)", goldSpend, { goldSpend = it }, goldDisc, { goldDisc = it })
-                    TierRuleEditorRow("Platinum (${config.platinumMultiplier}x poin)", platinumSpend, { platinumSpend = it }, platinumDisc, { platinumDisc = it })
+                    TierRuleEditorRow("Silver (${Formatters.decimal(config.silverMultiplier)}x poin)", silverSpend, { silverSpend = it }, silverDisc, { silverDisc = it })
+                    TierRuleEditorRow("Gold (${Formatters.decimal(config.goldMultiplier)}x poin)", goldSpend, { goldSpend = it }, goldDisc, { goldDisc = it })
+                    TierRuleEditorRow("Platinum (${Formatters.decimal(config.platinumMultiplier)}x poin)", platinumSpend, { platinumSpend = it }, platinumDisc, { platinumDisc = it })
                     Button(
                         onClick = {
                             onSaveConfig(
@@ -600,13 +600,13 @@ private fun CustomerLoyaltyRowCard(cust: Customer, config: LoyaltyConfig, onAdju
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(cust.nama, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = SlateTextPrimary)
-                Text("Belanja ${Formatters.rupiah(cust.totalBelanja)} • ${cust.totalTransaksi} Trx", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                Text("Belanja ${Formatters.rupiah(cust.totalBelanja)} • ${Formatters.number(cust.totalTransaksi)} Trx", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(color = PrimaryBlueContainer, shape = RoundedCornerShape(6.dp)) {
                         Text(tier.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                     Surface(color = WarningAmberContainer, shape = RoundedCornerShape(6.dp)) {
-                        Text("${cust.loyaltyPoints} Poin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = WarningAmber, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        Text("${Formatters.number(cust.loyaltyPoints)} Poin", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = WarningAmber, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                     if (cust.creditBalance > 0L) {
                         Surface(color = SuccessGreenContainer, shape = RoundedCornerShape(6.dp)) {

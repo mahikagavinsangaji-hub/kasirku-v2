@@ -148,7 +148,7 @@ fun EmployeeActivityLogScreen(viewModel: KasirViewModel) {
                         color = SlateTextPrimary
                     )
                     Text(
-                        text = "${filteredLogs.size} dari ${logs.size} catatan aktivitas",
+                        text = "${Formatters.number(filteredLogs.size)} dari ${Formatters.number(logs.size)} catatan aktivitas",
                         style = MaterialTheme.typography.labelSmall,
                         color = SlateTextMuted
                     )

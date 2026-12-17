@@ -31,9 +31,12 @@ class KeepScreenOnTest {
         (composeRule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
 
     private fun pumpCompose() {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        composeRule.waitForIdle()
         repeat(3) {
             composeRule.mainClock.advanceTimeByFrame()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
         }
     }
 

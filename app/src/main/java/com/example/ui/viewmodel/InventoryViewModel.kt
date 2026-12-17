@@ -95,12 +95,12 @@ class InventoryViewModel(
         }
         scope.launch {
             coordinator._isBusy.value = true
-            coordinator._busyMessage.value = "Menyimpan ${newProducts.size} produk ke database..."
+            coordinator._busyMessage.value = "Menyimpan ${Formatters.number(newProducts.size)} produk ke database..."
             val res = repository.insertProductsBatch(newProducts)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Produk", "Import / Batch Produk", "${newProducts.size} produk ditambahkan")
-                coordinator.emitMessage("${newProducts.size} produk berhasil ditambahkan!")
+                coordinator.logActivity("Produk", "Import / Batch Produk", "${Formatters.number(newProducts.size)} produk ditambahkan")
+                coordinator.emitMessage("${Formatters.number(newProducts.size)} produk berhasil ditambahkan!")
                 onDone()
             }.onFailure {
                 coordinator.emitMessage("Gagal menyimpan produk: ${PrivateApiClient.extractReadableError(it)}")
@@ -130,12 +130,12 @@ class InventoryViewModel(
         }
         scope.launch {
             coordinator._isBusy.value = true
-            coordinator._busyMessage.value = "Menghapus ${productIds.size} produk..."
+            coordinator._busyMessage.value = "Menghapus ${Formatters.number(productIds.size)} produk..."
             val res = repository.deleteProductsBatch(productIds)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Produk", "Hapus Banyak Produk", "${productIds.size} produk dihapus")
-                coordinator.emitMessage("${productIds.size} produk berhasil dihapus!")
+                coordinator.logActivity("Produk", "Hapus Banyak Produk", "${Formatters.number(productIds.size)} produk dihapus")
+                coordinator.emitMessage("${Formatters.number(productIds.size)} produk berhasil dihapus!")
                 onDone()
             }.onFailure {
                 coordinator.emitMessage("Gagal menghapus produk: ${PrivateApiClient.extractReadableError(it)}")
@@ -149,12 +149,12 @@ class InventoryViewModel(
             coordinator._busyMessage.value = "Membaca file Excel / CSV..."
             val parsed = ExcelManager.importProductsFromUri(context, uri)
             parsed.onSuccess { imported ->
-                coordinator._busyMessage.value = "Menyimpan ${imported.size} produk ke database lokal..."
+                coordinator._busyMessage.value = "Menyimpan ${Formatters.number(imported.size)} produk ke database lokal..."
                 val res = repository.insertProductsBatch(imported)
                 coordinator._isBusy.value = false
                 res.onSuccess {
-                    coordinator.logActivity("Produk", "Import Excel/CSV", "${imported.size} produk di-import")
-                    coordinator.emitMessage("${imported.size} produk berhasil di-import!")
+                    coordinator.logActivity("Produk", "Import Excel/CSV", "${Formatters.number(imported.size)} produk di-import")
+                    coordinator.emitMessage("${Formatters.number(imported.size)} produk berhasil di-import!")
                 }.onFailure {
                     coordinator.emitMessage("Gagal sinkron import: ${PrivateApiClient.extractReadableError(it)}")
                 }
@@ -210,7 +210,7 @@ class InventoryViewModel(
                 coordinator.logActivity(
                     category = "Diskon",
                     actionTitle = "Atur Diskon Produk",
-                    description = "${product.namaProduk} (${if (discountType == ProductDiscount.TYPE_PERCENT) "$safeVal%" else Formatters.rupiah(safeVal)})"
+                    description = "${product.namaProduk} (${if (discountType == ProductDiscount.TYPE_PERCENT) "${Formatters.number(safeVal)}%" else Formatters.rupiah(safeVal)})"
                 )
                 coordinator.emitMessage("Diskon '${product.namaProduk}' tersimpan!")
                 onDone()
@@ -321,8 +321,8 @@ class InventoryViewModel(
             )
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Gudang", "Stok Masuk", "${product.namaProduk} +$qtyMasuk ${product.satuan}")
-                coordinator.emitMessage("Stok '${product.namaProduk}' bertambah +$qtyMasuk ${product.satuan}!")
+                coordinator.logActivity("Gudang", "Stok Masuk", "${product.namaProduk} +${Formatters.number(qtyMasuk)} ${product.satuan}")
+                coordinator.emitMessage("Stok '${product.namaProduk}' bertambah +${Formatters.number(qtyMasuk)} ${product.satuan}!")
                 onDone()
             }.onFailure { err ->
                 coordinator.emitMessage("Gagal mencatat barang masuk: ${PrivateApiClient.extractReadableError(err)}")
@@ -355,8 +355,8 @@ class InventoryViewModel(
             )
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Gudang", "Stok Keluar", "${product.namaProduk} -$qtyKeluar ${product.satuan} ($alasan)")
-                coordinator.emitMessage("Stok '${product.namaProduk}' dikurangi $qtyKeluar ${product.satuan} ($alasan).")
+                coordinator.logActivity("Gudang", "Stok Keluar", "${product.namaProduk} -${Formatters.number(qtyKeluar)} ${product.satuan} ($alasan)")
+                coordinator.emitMessage("Stok '${product.namaProduk}' dikurangi ${Formatters.number(qtyKeluar)} ${product.satuan} ($alasan).")
                 onDone()
             }.onFailure { err ->
                 coordinator.emitMessage("Gagal mencatat stok keluar: ${PrivateApiClient.extractReadableError(err)}")
@@ -385,8 +385,8 @@ class InventoryViewModel(
             )
             coordinator._isBusy.value = false
             res.onSuccess { adjusted ->
-                coordinator.logActivity("Gudang", "Stock Opname", "$adjusted SKU disesuaikan")
-                coordinator.emitMessage("Stock Opname tersimpan! $adjusted SKU disesuaikan.")
+                coordinator.logActivity("Gudang", "Stock Opname", "${Formatters.number(adjusted)} SKU disesuaikan")
+                coordinator.emitMessage("Stock Opname tersimpan! ${Formatters.number(adjusted)} SKU disesuaikan.")
                 onDone()
             }.onFailure { err ->
                 coordinator.emitMessage("Gagal menyimpan opname: ${PrivateApiClient.extractReadableError(err)}")
@@ -467,12 +467,12 @@ class InventoryViewModel(
         }
         scope.launch {
             coordinator._isBusy.value = true
-            coordinator._busyMessage.value = "Menghapus ${customerIds.size} pelanggan..."
+            coordinator._busyMessage.value = "Menghapus ${Formatters.number(customerIds.size)} pelanggan..."
             val res = repository.deleteCustomersBatch(customerIds)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Pelanggan", "Hapus Pelanggan", "${customerIds.size} pelanggan dihapus")
-                coordinator.emitMessage("${customerIds.size} pelanggan berhasil dihapus!")
+                coordinator.logActivity("Pelanggan", "Hapus Pelanggan", "${Formatters.number(customerIds.size)} pelanggan dihapus")
+                coordinator.emitMessage("${Formatters.number(customerIds.size)} pelanggan berhasil dihapus!")
                 onDone()
             }.onFailure {
                 coordinator.emitMessage("Gagal menghapus pelanggan: ${PrivateApiClient.extractReadableError(it)}")
@@ -486,7 +486,7 @@ class InventoryViewModel(
                 coordinator.logActivity(
                     category = "Loyalty",
                     actionTitle = "Simpan Aturan Loyalty",
-                    description = "Rate Rp ${Formatters.number(config.earnStepRp)} = ${config.pointsPerStep} poin • 1 poin = Rp ${Formatters.number(config.redeemValuePerPointRp)}"
+                    description = "Rate ${Formatters.rupiah(config.earnStepRp)} = ${Formatters.number(config.pointsPerStep)} poin • 1 poin = ${Formatters.rupiah(config.redeemValuePerPointRp)}"
                 )
                 coordinator.emitMessage("Pengaturan Poin & Tingkatan Member tersimpan!")
                 onDone()
@@ -499,10 +499,15 @@ class InventoryViewModel(
     fun savePromoVoucher(voucher: PromoVoucher, onDone: () -> Unit = {}) {
         scope.launch {
             repository.upsertPromoVoucher(voucher).onSuccess {
+                val valueSummary = if (voucher.discountType == PromoVoucher.TYPE_PERCENT) {
+                    "${Formatters.number(voucher.discountValue)}%"
+                } else {
+                    Formatters.rupiah(voucher.discountValue)
+                }
                 coordinator.logActivity(
                     category = "Promo",
                     actionTitle = "Simpan Voucher ${voucher.normalizedCode}",
-                    description = "${voucher.name} (${voucher.discountType}: ${voucher.discountValue})"
+                    description = "${voucher.name} ($valueSummary)"
                 )
                 coordinator.emitMessage("Voucher '${voucher.normalizedCode}' berhasil disimpan!")
                 onDone()
@@ -547,7 +552,7 @@ class InventoryViewModel(
                 coordinator.logActivity(
                     category = "Loyalty",
                     actionTitle = "Penyesuaian Pelanggan",
-                    description = "${updated.nama}: poin=${updated.loyaltyPoints}, saldo=${Formatters.rupiah(updated.creditBalance)} ($reason)"
+                    description = "${updated.nama}: poin=${Formatters.number(updated.loyaltyPoints)}, saldo=${Formatters.rupiah(updated.creditBalance)} ($reason)"
                 )
                 coordinator.emitMessage("Data loyalty '${updated.nama}' diperbarui!")
                 onDone()

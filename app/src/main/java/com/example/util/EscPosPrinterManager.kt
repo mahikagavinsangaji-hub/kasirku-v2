@@ -175,10 +175,10 @@ object EscPosPrinterManager {
             val payload = buildBarcodeLabelsEscPos(products, isQrCode, settings)
             if (settings.printerTipe.equals("Thermal USB", ignoreCase = true)) {
                 sendViaUsb(context, settings.printerAddress, payload)
-                "${products.size} sticker label dikirim ke Printer USB (${settings.printerName.ifBlank { "USB Thermal" }})."
+                "${Formatters.number(products.size)} sticker label dikirim ke Printer USB (${settings.printerName.ifBlank { "USB Thermal" }})."
             } else {
                 sendViaBluetooth(context, settings.printerAddress, payload)
-                "${products.size} sticker label dicetak via Bluetooth (${settings.printerName.ifBlank { settings.printerAddress }})."
+                "${Formatters.number(products.size)} sticker label dicetak via Bluetooth (${settings.printerName.ifBlank { settings.printerAddress }})."
             }
         }
     }
@@ -505,7 +505,7 @@ object EscPosPrinterManager {
 
         if (hasItemizedSplit) {
             cmd(0x1B, 0x45, 0x01)
-            line("RINCIAN PER PEMESAN (${splits.size} Org)")
+            line("RINCIAN PER PEMESAN (${Formatters.number(splits.size)} Org)")
             cmd(0x1B, 0x45, 0x00)
             splits.forEachIndexed { idx, sp ->
                 val header = if (splitMeta.paymentMode == "SINGLE") {
@@ -537,7 +537,7 @@ object EscPosPrinterManager {
                 line(twoCol("Subtotal Item", Formatters.rupiah(itemsSubTotal)))
                 if (totalDiskon > 0L) line(twoCol("Total Diskon", "-${Formatters.rupiah(totalDiskon)}"))
                 if (splitMeta.serviceFee > 0L) line(twoCol(splitMeta.serviceLabel, "+${Formatters.rupiah(splitMeta.serviceFee)}"))
-                if (splitMeta.taxAmount > 0L) line(twoCol("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)", "+${Formatters.rupiah(splitMeta.taxAmount)}"))
+                if (splitMeta.taxAmount > 0L) line(twoCol("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})", "+${Formatters.rupiah(splitMeta.taxAmount)}"))
             }
             cmd(0x1B, 0x45, 0x01)
             line(twoCol("GRAND TOTAL", Formatters.rupiah(transaction.totalHarga)))
@@ -563,10 +563,10 @@ object EscPosPrinterManager {
             parsedItems.forEach { item ->
                 wrapText(item.namaProduk, cols).forEach { line(it) }
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
-                    line(twoCol("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", Formatters.rupiah(item.hargaAsli * item.qty)))
+                    line(twoCol("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", Formatters.rupiah(item.hargaAsli * item.qty)))
                     line(twoCol("  Diskon (-${Formatters.rupiah(item.diskonPerUnit)}/ut)", "-${Formatters.rupiah(item.diskonSubtotal)}"))
                 } else {
-                    line(twoCol("  ${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", Formatters.rupiah(item.subtotal)))
+                    line(twoCol("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", Formatters.rupiah(item.subtotal)))
                 }
             }
             line(sep)
@@ -582,10 +582,10 @@ object EscPosPrinterManager {
                     if (itemDisc > 0L) line(twoCol("Diskon Produk", "-${Formatters.rupiah(itemDisc)}"))
                     if (tierDisc > 0L) line(twoCol("Diskon ${tierName.ifBlank { "Member" }}", "-${Formatters.rupiah(tierDisc)}"))
                     if (voucherDisc > 0L) line(twoCol("Voucher ($voucherCode)", "-${Formatters.rupiah(voucherDisc)}"))
-                    if (ptsDisc > 0L) line(twoCol("Tukar $ptsRedeemed Poin", "-${Formatters.rupiah(ptsDisc)}"))
+                    if (ptsDisc > 0L) line(twoCol("Tukar ${Formatters.number(ptsRedeemed)} Poin", "-${Formatters.rupiah(ptsDisc)}"))
                 }
                 if (splitMeta.serviceFee > 0L) line(twoCol(splitMeta.serviceLabel, "+${Formatters.rupiah(splitMeta.serviceFee)}"))
-                if (splitMeta.taxAmount > 0L) line(twoCol("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)", "+${Formatters.rupiah(splitMeta.taxAmount)}"))
+                if (splitMeta.taxAmount > 0L) line(twoCol("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})", "+${Formatters.rupiah(splitMeta.taxAmount)}"))
                 if (creditUsed > 0L) line(twoCol("Saldo Kredit", "-${Formatters.rupiah(creditUsed)}"))
             }
             cmd(0x1B, 0x45, 0x01)
@@ -601,7 +601,7 @@ object EscPosPrinterManager {
 
             if (splits.isNotEmpty()) {
                 line(sep)
-                line("Bayar Terpisah (${splits.size} Org):")
+                line("Bayar Terpisah (${Formatters.number(splits.size)} Org):")
                 splits.forEach { sp ->
                     val label = if (sp.note.isNotBlank()) "${sp.payerName} (${sp.note})" else sp.payerName
                     wrapText("* $label [${sp.method}]", cols).forEach { line(it) }
@@ -616,7 +616,7 @@ object EscPosPrinterManager {
                 if (tierName.isNotBlank()) append("Member: $tierName")
                 if (ptsEarned > 0) {
                     if (isNotEmpty()) append(" | ")
-                    append("+$ptsEarned Poin")
+                    append("+${Formatters.number(ptsEarned)} Poin")
                 }
             }
             cmd(0x1B, 0x61, 0x01)
@@ -839,7 +839,7 @@ object EscPosPrinterManager {
         y += 26f
 
         if (hasItemizedSplit) {
-            canvas.drawText("RINCIAN PER PEMESAN (${splits.size} Org)", 8f, y, boldLeftPaint)
+            canvas.drawText("RINCIAN PER PEMESAN (${Formatters.number(splits.size)} Org)", 8f, y, boldLeftPaint)
             y += 26f
             splits.forEachIndexed { idx, sp ->
                 val hdr = if (splitMeta.paymentMode == "SINGLE") {
@@ -898,7 +898,7 @@ object EscPosPrinterManager {
                     y += 22f
                 }
                 if (splitMeta.taxAmount > 0L) {
-                    canvas.drawText("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)".take(maxTextChars - 12), 8f, y, leftPaint)
+                    canvas.drawText("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})".take(maxTextChars - 12), 8f, y, leftPaint)
                     canvas.drawText("+${Formatters.rupiah(splitMeta.taxAmount)}", widthPx - 8f, y, rightPaint)
                     y += 22f
                 }
@@ -933,14 +933,14 @@ object EscPosPrinterManager {
                 canvas.drawText(item.namaProduk.take(maxTextChars), 8f, y, boldLeftPaint)
                 y += 24f
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
-                    canvas.drawText("${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", 16f, y, leftPaint)
+                    canvas.drawText("${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", 16f, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.hargaAsli * item.qty), widthPx - 8f, y, rightPaint)
                     y += 22f
                     canvas.drawText("Diskon (-${Formatters.rupiah(item.diskonPerUnit)})", 16f, y, leftPaint)
                     canvas.drawText("-${Formatters.rupiah(item.diskonSubtotal)}", widthPx - 8f, y, rightPaint)
                     y += 26f
                 } else {
-                    canvas.drawText("${item.qty} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", 16f, y, leftPaint)
+                    canvas.drawText("${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaJual)}", 16f, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.subtotal), widthPx - 8f, y, rightPaint)
                     y += 26f
                 }
@@ -978,7 +978,7 @@ object EscPosPrinterManager {
                         y += 24f
                     }
                     if (ptsDisc > 0L) {
-                        canvas.drawText("Tukar $ptsRedeemed Poin".take(maxTextChars - 12), 8f, y, leftPaint)
+                        canvas.drawText("Tukar ${Formatters.number(ptsRedeemed)} Poin".take(maxTextChars - 12), 8f, y, leftPaint)
                         canvas.drawText("-${Formatters.rupiah(ptsDisc)}", widthPx - 8f, y, rightPaint)
                         y += 24f
                     }
@@ -989,7 +989,7 @@ object EscPosPrinterManager {
                     y += 24f
                 }
                 if (splitMeta.taxAmount > 0L) {
-                    canvas.drawText("${splitMeta.taxLabel} (${splitMeta.taxPercent}%)".take(maxTextChars - 12), 8f, y, leftPaint)
+                    canvas.drawText("${splitMeta.taxLabel} (${Formatters.percent(splitMeta.taxPercent)})".take(maxTextChars - 12), 8f, y, leftPaint)
                     canvas.drawText("+${Formatters.rupiah(splitMeta.taxAmount)}", widthPx - 8f, y, rightPaint)
                     y += 24f
                 }
@@ -1011,7 +1011,7 @@ object EscPosPrinterManager {
             if (splits.isNotEmpty()) {
                 canvas.drawLine(8f, y, widthPx - 8f, y, linePaint)
                 y += 24f
-                canvas.drawText("Bayar Terpisah (${splits.size} Org):", 8f, y, boldLeftPaint)
+                canvas.drawText("Bayar Terpisah (${Formatters.number(splits.size)} Org):", 8f, y, boldLeftPaint)
                 y += 24f
                 splits.forEach { sp ->
                     val label = if (sp.note.isNotBlank()) "${sp.payerName} (${sp.note})" else sp.payerName
@@ -1031,7 +1031,7 @@ object EscPosPrinterManager {
                 if (tierName.isNotBlank()) append("Member: $tierName")
                 if (ptsEarned > 0) {
                     if (isNotEmpty()) append(" • ")
-                    append("+$ptsEarned Poin")
+                    append("+${Formatters.number(ptsEarned)} Poin")
                 }
             }
             canvas.drawText(loyaltyTxt.take(maxTextChars), cx, y, centerPaint)

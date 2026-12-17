@@ -372,7 +372,7 @@ fun BarcodeGeneratorScreen(viewModel: KasirViewModel) {
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("PDF (${exportList.size})", maxLines = 1)
+                        Text("PDF (${Formatters.number(exportList.size)})", maxLines = 1)
                     }
                     Button(
                         onClick = {

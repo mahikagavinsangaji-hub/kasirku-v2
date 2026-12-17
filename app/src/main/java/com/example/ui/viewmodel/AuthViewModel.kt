@@ -318,7 +318,7 @@ class AuthViewModel(
             coordinator._isBusy.value = false
             res.onSuccess { synced ->
                 val msg = if (synced > 0) {
-                    "Sinkronisasi server berhasil ($synced perubahan diperbarui)."
+                    "Sinkronisasi server berhasil (${Formatters.number(synced)} perubahan diperbarui)."
                 } else {
                     "Data sudah sinkron dengan server hosting."
                 }
@@ -344,7 +344,7 @@ class AuthViewModel(
             coordinator._isBusy.value = false
             res.onSuccess { count ->
                 if (count > 0) {
-                    coordinator.emitMessage("$count perubahan offline berhasil disinkronkan ke server hosting.")
+                    coordinator.emitMessage("${Formatters.number(count)} perubahan offline berhasil disinkronkan ke server hosting.")
                 } else {
                     coordinator.emitMessage("Semua data sudah sinkron dengan server hosting.")
                 }
@@ -411,7 +411,7 @@ class AuthViewModel(
 
             if (RollServerConfig.isDemoCredentials(cleanUser, password)) {
                 coordinator._isBusy.value = true
-                coordinator._busyMessage.value = "Menyiapkan akun demo (1000 Rol)..."
+                coordinator._busyMessage.value = "Menyiapkan akun demo (1.000 Rol)..."
                 val demoUser = repository.ensureDemoAccountSeeded()
                 sessionPrefs.setLoggedInUserId(demoUser.id, demoUser.role)
                 sessionPrefs.setSelectedUserRole("OWNER")
@@ -423,12 +423,12 @@ class AuthViewModel(
                 coordinator.logActivity(
                     category = "Login",
                     actionTitle = "Masuk Akun Demo",
-                    description = "${demoUser.email} login dengan ${demoRollState.rollBalance} Rol",
+                    description = "${demoUser.email} login dengan ${Formatters.number(demoRollState.rollBalance)} Rol",
                     actor = demoUser
                 )
                 coordinator.showWelcomeTopPopup(demoUser)
                 triggerPostLoginProfileAndPolicyFlow(isOwner = true, profileCompleted = true)
-                coordinator.emitMessage("Akun Demo aktif dengan ${demoRollState.rollBalance} Rol.")
+                coordinator.emitMessage("Akun Demo aktif dengan ${Formatters.number(demoRollState.rollBalance)} Rol.")
                 onSuccess(demoUser)
                 return@launch
             }
@@ -558,7 +558,7 @@ class AuthViewModel(
             repository.logoutDeviceSession()
             sessionPrefs.clearUserSession()
             if (remainingOutbox > 0) {
-                coordinator.emitMessage("Peringatan: $remainingOutbox transaksi Rol offline belum terkirim saat logout.")
+                coordinator.emitMessage("Peringatan: ${Formatters.number(remainingOutbox)} transaksi Rol offline belum terkirim saat logout.")
             }
             onDone()
         }

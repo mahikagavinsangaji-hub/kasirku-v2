@@ -52,6 +52,8 @@ object SyncCoordinator {
 
     private const val FOREGROUND_DEBOUNCE_MS = 30_000L
     private const val AUTO_RETRY_INTERVAL_MS = 8_000L
+    private const val RECONNECT_STABILIZATION_MS = 1_500L
+    private const val SYNC_CYCLE_TIMEOUT_MS = 120_000L
     private const val WORK_UNIQUE_NAME = "kasir_ku_cloud_sync"
     private const val PERIODIC_WORK_NAME = "kasir_ku_cloud_periodic_sync"
     private const val KEEPALIVE_WORK_NAME = "kasir_ku_server_keepalive_24h"
@@ -61,6 +63,7 @@ object SyncCoordinator {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncLock = Mutex()
     private var autoRetryJob: Job? = null
+    private var reconnectJob: Job? = null
 
     @Volatile
     private var lastForegroundSyncMs: Long = 0L
@@ -142,7 +145,10 @@ object SyncCoordinator {
     fun onNetworkReconnected(context: Context) {
         val appContext = context.applicationContext
         clearUnavailableOptionalTablesCache()
-        scope.launch {
+        WeakNetworkSyncStabilizer.resetHealth()
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(RECONNECT_STABILIZATION_MS)
             val session = SessionPreferences(appContext).sessionFlow.first()
             if (!session.isCloudDatabase) {
                 cancelAllCloudWork(appContext)
@@ -410,7 +416,9 @@ object SyncCoordinator {
                 sessionPrefs = sessionPrefs
             )
 
-            if (!forceFullReconcile) {
+            if (forceFullReconcile) {
+                WeakNetworkSyncStabilizer.resetHealth()
+            } else {
                 val remainingMs = rateLimitUntilMs - System.currentTimeMillis()
                 if (remainingMs > 0L) {
                     val waitSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
@@ -423,6 +431,13 @@ object SyncCoordinator {
                         )
                     )
                 }
+                val circuitCooldownMs = WeakNetworkSyncStabilizer.remainingCircuitCooldownMs()
+                if (circuitCooldownMs > 0L) {
+                    scheduleBackgroundSyncWorker(appContext, replace = false)
+                    return@withLock Result.failure(
+                        java.net.SocketTimeoutException("Koneksi sedang dipulihkan otomatis, mencoba lagi sebentar lagi.")
+                    )
+                }
             }
 
             var totalSyncedChanges = 0
@@ -432,7 +447,15 @@ object SyncCoordinator {
                 if (_syncStatus.value != SyncStatus.Syncing) {
                     _syncStatus.value = SyncStatus.Syncing
                 }
-                val res = repo.syncBidirectionalDetailed(forceFullReconcile = forceFullReconcile)
+                val res = try {
+                    kotlinx.coroutines.withTimeout(SYNC_CYCLE_TIMEOUT_MS) {
+                        repo.syncBidirectionalDetailed(forceFullReconcile = forceFullReconcile)
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    Result.failure(
+                        java.net.SocketTimeoutException("Sinkronisasi melebihi batas waktu, mencoba ulang otomatis.")
+                    )
+                }
                 lastResult = res.map { it.syncedChanges }
                 res.onSuccess { bridgeRes ->
                     rateLimitUntilMs = 0L

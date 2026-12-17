@@ -120,7 +120,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Pesanan Aktif (${pendingOrders.size})", style = MaterialTheme.typography.titleMedium)
+                        Text("Pesanan Aktif (${Formatters.number(pendingOrders.size)})", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "Pending, Open Bill & Hutang",
                             style = MaterialTheme.typography.bodySmall,
@@ -143,7 +143,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                                     enabled = selectedIds.size >= 2,
                                     modifier = Modifier.testTag("pending_confirm_merge_button")
                                 ) {
-                                    Text("Gabung (${selectedIds.size})")
+                                    Text("Gabung (${Formatters.number(selectedIds.size)})")
                                 }
                             }
                         } else {
@@ -186,7 +186,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                                 modifier = Modifier.testTag("pending_select_all_checkbox")
                             )
                             Text(
-                                text = "Pilih Semua (${pendingOrders.size})",
+                                text = "Pilih Semua (${Formatters.number(pendingOrders.size)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = SlateTextPrimary
                             )
@@ -201,7 +201,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Hapus (${selectedIds.size})")
+                                Text("Hapus (${Formatters.number(selectedIds.size)})")
                             }
                         }
                     }
@@ -332,7 +332,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        "${ci.qty}x ${ci.namaProduk}",
+                                        "${Formatters.number(ci.qty)}x ${ci.namaProduk}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = SlateTextSecondary
                                     )
@@ -345,7 +345,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                             }
                             if (itemsList.size > 4) {
                                 Text(
-                                    "+${itemsList.size - 4} item lainnya",
+                                    "+${Formatters.number(itemsList.size - 4)} item lainnya",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = SlateTextMuted
                                 )
@@ -461,8 +461,8 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
     if (showBulkDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            title = { Text("Hapus ${selectedIds.size} Pesanan?") },
-            text = { Text("${selectedIds.size} pesanan yang dicentang akan dihapus permanen dari perangkat dan disinkronkan ke server cloud.") },
+            title = { Text("Hapus ${Formatters.number(selectedIds.size)} Pesanan?") },
+            text = { Text("${Formatters.number(selectedIds.size)} pesanan yang dicentang akan dihapus permanen dari perangkat dan disinkronkan ke server cloud.") },
             confirmButton = {
                 Button(
                     onClick = {

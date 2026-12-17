@@ -441,9 +441,9 @@ fun PosScreen(
                         Column {
                             Text(
                                 text = if (totalDiscountSaved > 0L) {
-                                    "$totalItems Item • Hemat ${Formatters.rupiah(totalDiscountSaved)}"
+                                    "${Formatters.number(totalItems)} Item • Hemat ${Formatters.rupiah(totalDiscountSaved)}"
                                 } else {
-                                    "$totalItems Item dipilih"
+                                    "${Formatters.number(totalItems)} Item dipilih"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (totalDiscountSaved > 0L) SuccessGreen else SlateTextSecondary,
@@ -762,7 +762,7 @@ private fun NormalPosCatalogPanel(
                                     text = when {
                                         prod.isUnlimitedStock -> "Stok Unlimited"
                                         outOfStock -> "Stok Habis"
-                                        else -> "Stok: ${prod.stok} ${prod.satuan}".trim()
+                                        else -> "Stok: ${Formatters.number(prod.stok)} ${prod.satuan}".trim()
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (outOfStock) DangerRed else SlateTextSecondary,
@@ -809,7 +809,7 @@ private fun NormalPosCatalogPanel(
                                             Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}")
                                         }
                                         Text(
-                                            text = cartItem.qty.toString(),
+                                            text = Formatters.number(cartItem.qty),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = PrimaryBlue
@@ -921,7 +921,7 @@ private fun NormalPosCatalogPanel(
                                     when {
                                         prod.isUnlimitedStock -> "Stok Unlimited"
                                         outOfStock -> "Stok Habis"
-                                        else -> "Stok: ${prod.stok} ${prod.satuan}".trim()
+                                        else -> "Stok: ${Formatters.number(prod.stok)} ${prod.satuan}".trim()
                                     }
                                 ).joinToString(" • "),
                                 style = MaterialTheme.typography.bodySmall,
@@ -961,7 +961,7 @@ private fun NormalPosCatalogPanel(
                                     Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}")
                                 }
                                 Text(
-                                    text = cartItem.qty.toString(),
+                                    text = Formatters.number(cartItem.qty),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = PrimaryBlue,
@@ -1180,7 +1180,7 @@ private fun CustomPosModePanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Daftar Keranjang (${cart.size} item)",
+                    text = "Daftar Keranjang (${Formatters.number(cart.size)} item)",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
@@ -1249,7 +1249,7 @@ private fun CustomPosModePanel(
                                     color = SlateTextPrimary
                                 )
                                 Text(
-                                    text = "${item.qty}$unitSuffix × $pricePerLabel",
+                                    text = "${Formatters.number(item.qty)}$unitSuffix × $pricePerLabel",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = SlateTextSecondary
                                 )
@@ -1277,7 +1277,7 @@ private fun CustomPosModePanel(
                                     Icon(Icons.Default.Remove, contentDescription = "Kurangi Jumlah")
                                 }
                                 Text(
-                                    text = "${item.qty}$unitSuffix",
+                                    text = "${Formatters.number(item.qty)}$unitSuffix",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = PrimaryBlue,

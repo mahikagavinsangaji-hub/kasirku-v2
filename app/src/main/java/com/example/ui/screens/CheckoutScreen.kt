@@ -79,6 +79,7 @@ import com.example.domain.model.QUICK_CASH_NOMINALS
 import com.example.domain.model.TransactionRecord
 import com.example.domain.model.VoucherValidationResult
 import com.example.domain.model.addQuickCashNominal
+import com.example.ui.components.IndonesianNumberVisualTransformation
 import com.example.ui.components.KeepScreenOnDuringTransaction
 import com.example.ui.components.ReceiptPreviewDialog
 import com.example.ui.theme.DangerRed
@@ -398,7 +399,7 @@ fun CheckoutScreen(
                                     IconButton(onClick = { viewModel.decrementCartItem(item.productId) }) {
                                         Icon(Icons.Default.Remove, contentDescription = "Kurangi")
                                     }
-                                    Text("${item.qty}", fontWeight = FontWeight.Bold)
+                                    Text(Formatters.number(item.qty), fontWeight = FontWeight.Bold)
                                     IconButton(onClick = { viewModel.incrementCartItem(item.productId) }) {
                                         Icon(Icons.Default.Add, contentDescription = "Tambah", tint = PrimaryBlue)
                                     }
@@ -558,7 +559,7 @@ fun CheckoutScreen(
                                                     if (cust.noTelepon.isNotBlank()) append(cust.noTelepon)
                                                     if (cust.totalTransaksi > 0) {
                                                         if (isNotEmpty()) append(" • ")
-                                                        append("${cust.totalTransaksi} trx")
+                                                        append("${Formatters.number(cust.totalTransaksi)} trx")
                                                     }
                                                 }
                                                 if (sub.isNotBlank()) {
@@ -621,7 +622,7 @@ fun CheckoutScreen(
                                     }
                                     Surface(color = WarningAmberContainer, shape = RoundedCornerShape(6.dp)) {
                                         Text(
-                                            text = "${existingMatchedCustomer.loyaltyPoints} Poin",
+                                            text = "${Formatters.number(existingMatchedCustomer.loyaltyPoints)} Poin",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = WarningAmber,
@@ -718,7 +719,7 @@ fun CheckoutScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                "Diskon Member ${memberTier.label} ($tierPct%)",
+                                                "Diskon Member ${memberTier.label} (${Formatters.percent(tierPct.toDouble())})",
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -795,7 +796,7 @@ fun CheckoutScreen(
                                             val isSelected = appliedVoucherCode == v.normalizedCode
                                             val benefitLabel = if (v.discountType == PromoVoucher.TYPE_NOMINAL) {
                                                 Formatters.rupiah(v.discountValue)
-                                            } else "${v.discountValue}%"
+                                            } else Formatters.percent(v.discountValue.toDouble())
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = {
@@ -848,7 +849,7 @@ fun CheckoutScreen(
                                         OutlinedTextField(
                                             value = pointsToRedeemText,
                                             onValueChange = { pointsToRedeemText = it.filter { ch -> ch.isDigit() } },
-                                            label = { Text("Tukar Poin (Tersedia: ${existingMatchedCustomer.loyaltyPoints})") },
+                                            label = { Text("Tukar Poin (Tersedia: ${Formatters.number(existingMatchedCustomer.loyaltyPoints)})") },
                                             supportingText = {
                                                 Text("1 poin = ${Formatters.rupiah(loyaltyConfig.redeemValuePerPointRp)}")
                                             },
@@ -946,7 +947,7 @@ fun CheckoutScreen(
                         }
                         if (pointsDiscount > 0L) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tukar $actualPointsRedeemed Poin", style = MaterialTheme.typography.bodySmall, color = SuccessGreen)
+                                Text("Tukar ${Formatters.number(actualPointsRedeemed)} Poin", style = MaterialTheme.typography.bodySmall, color = SuccessGreen)
                                 Text("-${Formatters.rupiah(pointsDiscount)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = SuccessGreen)
                             }
                         }
@@ -976,11 +977,7 @@ fun CheckoutScreen(
                                 }
                             }
                             if (orderAdjustments.taxAmount > 0L) {
-                                val pctLabel = if (orderAdjustments.taxPercent % 1.0 == 0.0) {
-                                    "${orderAdjustments.taxPercent.toInt()}%"
-                                } else {
-                                    "${orderAdjustments.taxPercent}%"
-                                }
+                                val pctLabel = Formatters.percent(orderAdjustments.taxPercent)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1009,7 +1006,7 @@ fun CheckoutScreen(
                                 Text("Total Tagihan Akhir", style = MaterialTheme.typography.titleMedium)
                                 if (estimatedEarnedPoints > 0) {
                                     Text(
-                                        text = "Estimasi dapat +$estimatedEarnedPoints Poin Loyalty",
+                                        text = "Estimasi dapat +${Formatters.number(estimatedEarnedPoints)} Poin Loyalty",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = SuccessGreen,
                                         fontWeight = FontWeight.SemiBold
@@ -1541,6 +1538,7 @@ private fun DirectPaymentSection(
         label = { Text("Uang Diterima (Rp)") },
         prefix = { Text("Rp ") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        visualTransformation = IndonesianNumberVisualTransformation,
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("checkout_paid_input"),
         shape = RoundedCornerShape(12.dp)

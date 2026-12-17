@@ -71,7 +71,7 @@ class ReportViewModel(
         val clamped = days.coerceIn(90, 180)
         scope.launch {
             sessionPrefs.saveTransactionRetentionDays(clamped)
-            coordinator.emitMessage("Retensi riwayat transaksi lokal disetel ke $clamped hari.")
+            coordinator.emitMessage("Retensi riwayat transaksi lokal disetel ke ${Formatters.number(clamped)} hari.")
         }
     }
 
@@ -229,7 +229,7 @@ class ReportViewModel(
             }
             val firstFailure = trxRes.exceptionOrNull() ?: kasRes.exceptionOrNull()
             if (firstFailure == null) {
-                coordinator.emitMessage("$totalCount riwayat berhasil dihapus!")
+                coordinator.emitMessage("${Formatters.number(totalCount)} riwayat berhasil dihapus!")
                 onDone()
             } else {
                 coordinator.emitMessage("Gagal menghapus riwayat: ${PrivateApiClient.extractReadableError(firstFailure)}")
@@ -250,56 +250,56 @@ class ReportViewModel(
                 ReportExcelType.TRANSAKSI_PENJUALAN -> {
                     ExcelManager.importTransactionsFromUri(context, uri).mapCatching { list ->
                         val count = repository.importTransactionsBatch(list).getOrThrow()
-                        "$count transaksi penjualan berhasil di-impor!"
+                        "${Formatters.number(count)} transaksi penjualan berhasil di-impor!"
                     }
                 }
                 ReportExcelType.OMZET_PER_BULAN -> {
                     ExcelManager.importMonthlyOmzetFromUri(context, uri).mapCatching { list ->
                         val count = repository.importTransactionsBatch(list).getOrThrow()
-                        "$count rekap omzet bulanan berhasil di-impor!"
+                        "${Formatters.number(count)} rekap omzet bulanan berhasil di-impor!"
                     }
                 }
                 ReportExcelType.PRODUK_TERJUAL -> {
                     ExcelManager.importSoldProductsFromUri(context, uri, activeProducts).mapCatching { trx ->
                         repository.importTransactionsBatch(listOf(trx)).getOrThrow()
                         val itemCount = trx.parseItems().size
-                        "$itemCount data produk terjual berhasil di-impor!"
+                        "${Formatters.number(itemCount)} data produk terjual berhasil di-impor!"
                     }
                 }
                 ReportExcelType.GUDANG -> {
                     ExcelManager.importProductsFromUri(context, uri).mapCatching { list ->
                         val (updated, inserted) = repository.importProductsAndWarehouseBatch(list, staffName).getOrThrow()
-                        "Impor gudang sukses: $inserted produk baru, $updated produk diperbarui!"
+                        "Impor gudang sukses: ${Formatters.number(inserted)} produk baru, ${Formatters.number(updated)} produk diperbarui!"
                     }
                 }
                 ReportExcelType.RIWAYAT_STOK -> {
                     ExcelManager.importStockMovementsFromUri(context, uri, activeProducts).mapCatching { list ->
                         val count = repository.importStockMovementsBatch(list).getOrThrow()
-                        "$count riwayat stok berhasil di-impor!"
+                        "${Formatters.number(count)} riwayat stok berhasil di-impor!"
                     }
                 }
                 ReportExcelType.MASA_BERLAKU -> {
                     ExcelManager.importProductExpiryFromUri(context, uri, activeProducts).mapCatching { list ->
                         val count = repository.importProductExpiryBatch(list).getOrThrow()
-                        "$count tanggal kedaluwarsa produk berhasil di-impor!"
+                        "${Formatters.number(count)} tanggal kedaluwarsa produk berhasil di-impor!"
                     }
                 }
                 ReportExcelType.ARUS_KAS -> {
                     ExcelManager.importCashFlowsFromUri(context, uri).mapCatching { list ->
                         val count = repository.importCashFlowsBatch(list).getOrThrow()
-                        "$count catatan arus kas berhasil di-impor!"
+                        "${Formatters.number(count)} catatan arus kas berhasil di-impor!"
                     }
                 }
                 ReportExcelType.RIWAYAT_TUTUP_KASIR -> {
                     ExcelManager.importShiftClosingsFromUri(context, uri).mapCatching { list ->
                         val count = repository.importShiftClosingsBatch(list).getOrThrow()
-                        "$count riwayat tutup kasir berhasil di-impor!"
+                        "${Formatters.number(count)} riwayat tutup kasir berhasil di-impor!"
                     }
                 }
                 ReportExcelType.LAPORAN_TOTAL -> {
                     ExcelManager.importFinancialTotalFromUri(context, uri).mapCatching { bundle ->
                         val (txCount, kasCount) = repository.importFinancialTotalBatch(bundle).getOrThrow()
-                        "Impor Laporan Total sukses: $txCount penjualan & $kasCount arus kas!"
+                        "Impor Laporan Total sukses: ${Formatters.number(txCount)} penjualan & ${Formatters.number(kasCount)} arus kas!"
                     }
                 }
             }
@@ -535,7 +535,7 @@ class ReportViewModel(
             val res = repository.saveStoreSettings(updated)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Layanan", "Pengaturan Layanan & Pajak", "Layanan=${updated.serviceFeeEnabled}, Pajak=${updated.taxEnabled} (${updated.taxPercent}%)")
+                coordinator.logActivity("Layanan", "Pengaturan Layanan & Pajak", "Layanan=${updated.serviceFeeEnabled}, Pajak=${updated.taxEnabled} (${Formatters.percent(updated.taxPercent)})")
                 coordinator.emitMessage("Pengaturan layanan & pajak tersimpan!")
                 onDone()
             }.onFailure {
@@ -552,8 +552,8 @@ class ReportViewModel(
         val normalized = DashboardQuickMenu.normalizeIds(menuIds)
         scope.launch {
             sessionPrefs.saveQuickAccessMenus(normalized)
-            coordinator.logActivity("Pengaturan", "Atur Akses Cepat", "${normalized.size} menu dipilih")
-            coordinator.emitMessage("Akses cepat dashboard (${normalized.size} menu) tersimpan!")
+            coordinator.logActivity("Pengaturan", "Atur Akses Cepat", "${Formatters.number(normalized.size)} menu dipilih")
+            coordinator.emitMessage("Akses cepat dashboard (${Formatters.number(normalized.size)} menu) tersimpan!")
             onDone()
         }
     }

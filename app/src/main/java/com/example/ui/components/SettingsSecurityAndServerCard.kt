@@ -60,6 +60,7 @@ import com.example.ui.theme.SlateTextPrimary
 import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.viewmodel.ServerConnectionStatus
+import com.example.util.Formatters
 import kotlinx.coroutines.delay
 
 @Composable
@@ -375,7 +376,7 @@ fun ServerConfigEditorDialog(
                                 isTestingDialog = false
                                 draftServerUrl = normalized
                                 dialogTestIsError = false
-                                dialogTestResult = "Terhubung ke $normalized (${latency}ms) • X-Client-Key valid."
+                                dialogTestResult = "Terhubung ke $normalized (${Formatters.number(latency)}ms) • X-Client-Key valid."
                             },
                             { err ->
                                 isTestingDialog = false

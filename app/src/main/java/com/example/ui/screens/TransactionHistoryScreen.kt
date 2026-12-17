@@ -409,7 +409,7 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    text = "${filteredEntries.size} Riwayat",
+                                    text = "${Formatters.number(filteredEntries.size)} Riwayat",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SlateTextPrimary,
@@ -424,7 +424,7 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Jumlah Transaksi", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
                                 Text(
-                                    text = "$jumlahTransaksi Transaksi",
+                                    text = "${Formatters.number(jumlahTransaksi)} Transaksi",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = SlateTextPrimary,
@@ -449,7 +449,7 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Produk Terjual", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
                                 Text(
-                                    text = "$totalProdukTerjual item",
+                                    text = "${Formatters.number(totalProdukTerjual)} item",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = SlateTextPrimary,

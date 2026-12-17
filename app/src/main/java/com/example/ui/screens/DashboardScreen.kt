@@ -456,7 +456,7 @@ fun DashboardScreen(
                 color = SlateTextPrimary
             )
             Text(
-                text = "${quickMenus.size} Menu",
+                text = "${Formatters.number(quickMenus.size)} Menu",
                 style = MaterialTheme.typography.labelSmall,
                 color = SlateTextMuted
             )
@@ -650,7 +650,7 @@ private fun quickMenuVisualSpec(
     )
     DashboardQuickMenu.PRODUK -> QuickMenuVisualSpec(
         title = "Produk",
-        subtitle = "$productsCount produk tersimpan",
+        subtitle = "${Formatters.number(productsCount)} produk tersimpan",
         icon = Icons.Default.Inventory2,
         iconBg = SuccessGreenContainer,
         iconTint = SuccessGreen,
@@ -663,12 +663,12 @@ private fun quickMenuVisualSpec(
         icon = Icons.Default.ReceiptLong,
         iconBg = WarningAmberContainer,
         iconTint = WarningAmber,
-        badgeText = if (pendingCount > 0) "$pendingCount" else null,
+        badgeText = if (pendingCount > 0) Formatters.number(pendingCount) else null,
         testTag = "tile_daftar_pesanan"
     )
     DashboardQuickMenu.RIWAYAT -> QuickMenuVisualSpec(
         title = "Riwayat",
-        subtitle = "$completedCount transaksi selesai",
+        subtitle = "${Formatters.number(completedCount)} transaksi selesai",
         icon = Icons.Default.History,
         iconBg = Color(0xFFE0E7FF),
         iconTint = Color(0xFF4338CA),
@@ -681,21 +681,21 @@ private fun quickMenuVisualSpec(
         icon = Icons.Default.LocalOffer,
         iconBg = Color(0xFFFEE2E2),
         iconTint = Color(0xFFDC2626),
-        badgeText = if (activeDiscountCount > 0) "$activeDiscountCount" else null,
+        badgeText = if (activeDiscountCount > 0) Formatters.number(activeDiscountCount) else null,
         testTag = "tile_pengaturan_diskon"
     )
     DashboardQuickMenu.GUDANG -> QuickMenuVisualSpec(
         title = "Gudang",
-        subtitle = "$warehouseTotalUnit unit stok",
+        subtitle = "${Formatters.number(warehouseTotalUnit)} unit stok",
         icon = Icons.Default.LocalShipping,
         iconBg = Color(0xFFCCFBF1),
         iconTint = Color(0xFF0F766E),
-        badgeText = if (criticalStockCount > 0) "$criticalStockCount" else null,
+        badgeText = if (criticalStockCount > 0) Formatters.number(criticalStockCount) else null,
         testTag = "tile_gudang"
     )
     DashboardQuickMenu.PELANGGAN -> QuickMenuVisualSpec(
         title = "Pelanggan",
-        subtitle = "$customersCount pelanggan",
+        subtitle = "${Formatters.number(customersCount)} pelanggan",
         icon = Icons.Default.People,
         iconBg = Color(0xFFF3E8FF),
         iconTint = Color(0xFF7E22CE),
@@ -704,7 +704,7 @@ private fun quickMenuVisualSpec(
     )
     DashboardQuickMenu.MANAJEMEN_KASIR -> QuickMenuVisualSpec(
         title = "Karyawan",
-        subtitle = "$cashierCount akun kasir",
+        subtitle = "${Formatters.number(cashierCount)} akun kasir",
         icon = Icons.Default.Group,
         iconBg = PrimaryBlueContainer,
         iconTint = PrimaryBlue,
@@ -1281,7 +1281,7 @@ private fun RoleBreakdownBottomSheet(
                                     Column {
                                         Text(r.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                         Text(
-                                            text = "${r.roleLabel} • ${r.trxCount} transaksi selesai",
+                                            text = "${r.roleLabel} • ${Formatters.number(r.trxCount)} transaksi selesai",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = SlateTextSecondary
                                         )

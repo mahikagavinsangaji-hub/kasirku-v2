@@ -389,7 +389,7 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = "TABEL AKUNTANSI EKONOM PRO (10 KOLOM • ${ekonomProDoc.rows.size} BARIS)",
+                                text = "TABEL AKUNTANSI EKONOM PRO (10 KOLOM • ${Formatters.number(ekonomProDoc.rows.size)} BARIS)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateTextPrimary
@@ -466,7 +466,7 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
 
                         AccountingGroupRow("A. PENDAPATAN")
                         AccountingLineRow(
-                            label = "  Pendapatan Penjualan (${summary.totalTransaksiSelesai} trx)",
+                            label = "  Pendapatan Penjualan (${Formatters.number(summary.totalTransaksiSelesai)} trx)",
                             amount = summary.pemasukanPenjualan,
                             valueColor = SuccessGreen
                         )
@@ -522,7 +522,7 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = "RINCIAN PENJUALAN & BARANG TERJUAL (${soldItemRows.size} baris)",
+                                text = "RINCIAN PENJUALAN & BARANG TERJUAL (${Formatters.number(soldItemRows.size)} baris)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateTextPrimary
@@ -668,7 +668,7 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = "RINCIAN ARUS KAS LAIN (${filteredCashFlows.size})",
+                                text = "RINCIAN ARUS KAS LAIN (${Formatters.number(filteredCashFlows.size)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateTextPrimary
@@ -812,7 +812,7 @@ private fun EkonomProTableDataRow(row: com.example.util.EkonomProRow, zebra: Boo
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EkonomProCell(row.no.toString(), COL_W_NO)
+        EkonomProCell(Formatters.number(row.no), COL_W_NO)
         EkonomProCell(row.tanggalWaktu, COL_W_TGL)
         EkonomProCell(row.kodeReferensi, COL_W_REF)
         EkonomProCell(row.keteranganItem, COL_W_DESC, maxLines = 2)
@@ -847,7 +847,7 @@ private fun EkonomProTableFooterRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         EkonomProCell("TOTAL", COL_W_NO, bold = true, color = PrimaryBlue)
-        EkonomProCell("$rowCount Baris", COL_W_TGL, bold = true, color = PrimaryBlue)
+        EkonomProCell("${Formatters.number(rowCount)} Baris", COL_W_TGL, bold = true, color = PrimaryBlue)
         EkonomProCell("RINGKASAN", COL_W_REF, bold = true, color = PrimaryBlue)
         EkonomProCell("TOTAL / RINGKASAN AKHIR", COL_W_DESC, bold = true, color = PrimaryBlue)
         EkonomProCell("-", COL_W_CAT, bold = true, color = PrimaryBlue)

@@ -49,6 +49,7 @@ import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.viewmodel.KasirViewModel
+import com.example.util.Formatters
 
 @Composable
 fun CashierManagementScreen(viewModel: KasirViewModel) {
@@ -73,7 +74,7 @@ fun CashierManagementScreen(viewModel: KasirViewModel) {
         ) {
             item {
                 Text(
-                    text = "Daftar Akun Karyawan (${cashiers.size})",
+                    text = "Daftar Akun Karyawan (${Formatters.number(cashiers.size)})",
                     style = MaterialTheme.typography.titleMedium,
                     color = SlateTextPrimary
                 )

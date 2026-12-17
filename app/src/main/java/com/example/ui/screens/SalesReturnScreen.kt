@@ -156,9 +156,9 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ReturnSummaryPill("Total Retur", "${salesReturns.size} Nota", PrimaryBlue, Modifier.weight(1f))
+                ReturnSummaryPill("Total Retur", "${Formatters.number(salesReturns.size)} Nota", PrimaryBlue, Modifier.weight(1f))
                 ReturnSummaryPill("Nilai Retur", Formatters.rupiah(totalReturnNominal), WarningAmber, Modifier.weight(1f))
-                ReturnSummaryPill("Stok Pulih", "$totalRestoredUnits Unit", SuccessGreen, Modifier.weight(1f))
+                ReturnSummaryPill("Stok Pulih", "${Formatters.number(totalRestoredUnits)} Unit", SuccessGreen, Modifier.weight(1f))
             }
         }
 
@@ -172,7 +172,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Riwayat Retur (${salesReturns.size})") },
+                text = { Text("Riwayat Retur (${Formatters.number(salesReturns.size)})") },
                 modifier = Modifier.testTag("retur_tab_history")
             )
         }
@@ -344,7 +344,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(item.namaProduk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                                     Text(
-                                                        "${Formatters.rupiah(item.hargaJual)}/${item.satuan} • Bisa diretur: $maxQty",
+                                                        "${Formatters.rupiah(item.hargaJual)}/${item.satuan} • Bisa diretur: ${Formatters.number(maxQty)}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = if (maxQty > 0) SlateTextSecondary else DangerRed
                                                     )
@@ -356,7 +356,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                                         },
                                                         enabled = currentQty > 0
                                                     ) { Icon(Icons.Default.Remove, contentDescription = "Kurangi retur") }
-                                                    Text("$currentQty", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                    Text(Formatters.number(currentQty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                                     IconButton(
                                                         onClick = {
                                                             if (currentQty < maxQty) qtyByProduct = qtyByProduct + (item.productId to (currentQty + 1))
@@ -373,7 +373,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
-                                                        text = if (restoreStock) "Pulihkan otomatis ke stok gudang (+$currentQty)" else "Barang rusak (tidak masuk stok layak jual)",
+                                                        text = if (restoreStock) "Pulihkan otomatis ke stok gudang (+${Formatters.number(currentQty)})" else "Barang rusak (tidak masuk stok layak jual)",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = if (restoreStock) SuccessGreen else DangerRed,
                                                         modifier = Modifier.weight(1f)
@@ -457,7 +457,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Barang Pengganti (${exchangeCart.size} item)", style = MaterialTheme.typography.labelLarge)
+                                            Text("Barang Pengganti (${Formatters.number(exchangeCart.size)} item)", style = MaterialTheme.typography.labelLarge)
                                             OutlinedButton(
                                                 onClick = { showExchangePicker = true },
                                                 modifier = Modifier.height(48.dp).testTag("retur_add_exchange_button")
@@ -474,7 +474,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text("${ex.qty}x ${ex.namaProduk}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                                    Text("${Formatters.number(ex.qty)}x ${ex.namaProduk}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                                     Text(Formatters.rupiah(ex.subtotal), style = MaterialTheme.typography.labelSmall, color = PrimaryBlue)
                                                 }
                                                 IconButton(onClick = { exchangeCart = exchangeCart.filterNot { it.productId == ex.productId } }) {
@@ -539,7 +539,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text("Stok Dipulihkan ke Gudang", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
-                                            Text("${draftReturnedItems.filter { it.restoreStock }.sumOf { it.qty }} Unit", fontWeight = FontWeight.SemiBold, color = SuccessGreen)
+                                            Text("${Formatters.number(draftReturnedItems.filter { it.restoreStock }.sumOf { it.qty })} Unit", fontWeight = FontWeight.SemiBold, color = SuccessGreen)
                                         }
                                     }
                                 }
@@ -625,7 +625,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                         val totalRestoredStock = filteredReturns.sumOf { it.stockRestoredCount }
                         EconomicTableCard(
                             title = "Tabel Laporan Retur Penjualan",
-                            subtitle = "Filter: $historyFilter • ${filteredReturns.size} transaksi retur • Ketuk baris untuk detail",
+                            subtitle = "Filter: $historyFilter • ${Formatters.number(filteredReturns.size)} transaksi retur • Ketuk baris untuk detail",
                             scrollableHorizontally = true,
                             minScrollTableWidth = 600.dp,
                             modifier = Modifier.testTag("retur_history_table")
@@ -681,7 +681,7 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                             modifier = Modifier.weight(0.9f)
                                         )
                                         EconomicNumericCell(
-                                            text = if (rec.stockRestoredCount > 0) "+${rec.stockRestoredCount}" else "-",
+                                            text = if (rec.stockRestoredCount > 0) "+${Formatters.number(rec.stockRestoredCount)}" else "-",
                                             color = if (rec.stockRestoredCount > 0) SuccessGreen else SlateTextMuted,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.weight(0.55f)
@@ -696,14 +696,14 @@ fun SalesReturnScreen(viewModel: KasirViewModel) {
                                 }
                                 EconomicTableFooterRow {
                                     Text(
-                                        text = "TOTAL RETUR (${filteredReturns.size} NOTA)",
+                                        text = "TOTAL RETUR (${Formatters.number(filteredReturns.size)} NOTA)",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = SlateTextPrimary,
                                         modifier = Modifier.weight(3.75f)
                                     )
                                     EconomicNumericCell(
-                                        text = "+$totalRestoredStock",
+                                        text = "+${Formatters.number(totalRestoredStock)}",
                                         color = SuccessGreen,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.weight(0.55f)

@@ -289,15 +289,15 @@ private fun WarehouseOverviewTab(
             ) {
                 WarehouseKpiCard(
                     label = "Total SKU & Unit",
-                    value = "${summary.totalSku} SKU",
+                    value = "${Formatters.number(summary.totalSku)} SKU",
                     subvalue = "${Formatters.number(summary.totalUnit.toLong())} unit stok",
                     accentColor = PrimaryBlue,
                     modifier = Modifier.weight(1f)
                 )
                 WarehouseKpiCard(
                     label = "Stok Kritis (<= 5)",
-                    value = "${summary.outOfStockCount + summary.lowStockCount} SKU",
-                    subvalue = "${summary.outOfStockCount} habis • ${summary.lowStockCount} menipis",
+                    value = "${Formatters.number(summary.outOfStockCount + summary.lowStockCount)} SKU",
+                    subvalue = "${Formatters.number(summary.outOfStockCount)} habis • ${Formatters.number(summary.lowStockCount)} menipis",
                     accentColor = if (summary.outOfStockCount > 0) DangerRed else WarningAmber,
                     modifier = Modifier.weight(1f)
                 )
@@ -358,7 +358,7 @@ private fun WarehouseOverviewTab(
 
         item {
             EconomicTableCard(
-                title = "Peringatan Stok Habis & Menipis (${alertProducts.size} SKU)",
+                title = "Peringatan Stok Habis & Menipis (${Formatters.number(alertProducts.size)} SKU)",
                 subtitle = "Ambang stok kritis <= 5 unit",
                 scrollableHorizontally = true,
                 minScrollTableWidth = 540.dp
@@ -385,7 +385,7 @@ private fun WarehouseOverviewTab(
                             }
                             Text(prod.kategori.ifBlank { "-" }, style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary, modifier = Modifier.weight(0.24f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             EconomicNumericCell(
-                                text = "${prod.stok} ${prod.satuan}",
+                                text = "${Formatters.number(prod.stok)} ${prod.satuan}",
                                 color = if (isEmpty) DangerRed else WarningAmber,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(0.20f)
@@ -425,14 +425,14 @@ private fun WarehouseOverviewTab(
                     categoryBreakdowns.forEachIndexed { idx, (cat, counts, assetModal) ->
                         EconomicTableDataRow(index = idx) {
                             Text(cat, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.34f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            EconomicNumericCell("${counts.first}", Modifier.weight(0.14f))
+                            EconomicNumericCell(Formatters.number(counts.first), Modifier.weight(0.14f))
                             EconomicNumericCell(Formatters.number(counts.second.toLong()), Modifier.weight(0.20f), SlateTextSecondary)
                             EconomicNumericCell(Formatters.number(assetModal), Modifier.weight(0.32f), PrimaryBlue, FontWeight.SemiBold)
                         }
                     }
                     EconomicTableFooterRow {
                         Text("TOTAL", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.34f))
-                        EconomicNumericCell("$totalSkus", Modifier.weight(0.14f), PrimaryBlue, FontWeight.Bold)
+                        EconomicNumericCell(Formatters.number(totalSkus), Modifier.weight(0.14f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalUnits.toLong()), Modifier.weight(0.20f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalModalVal), Modifier.weight(0.32f), PrimaryBlue, FontWeight.Bold)
                     }
@@ -626,7 +626,7 @@ private fun WarehouseInboundTab(
                     }
                 } else if (qtyInt > 0 && selectedProduct != null) {
                     Text(
-                        text = "Total Nilai Pembelian: ${Formatters.rupiah(qtyInt * hppLong)} • Stok menjadi ${selectedProduct.stok + qtyInt} ${selectedProduct.satuan}",
+                        text = "Total Nilai Pembelian: ${Formatters.rupiah(qtyInt * hppLong)} • Stok menjadi ${Formatters.number(selectedProduct.stok + qtyInt)} ${selectedProduct.satuan}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = SuccessGreen
@@ -794,7 +794,7 @@ private fun WarehouseOutboundTab(
                 } else if (qtyInt > 0 && selectedProduct != null) {
                     val after = (selectedProduct.stok - qtyInt).coerceAtLeast(0)
                     Text(
-                        text = "Stok setelah pengurangan: $after ${selectedProduct.satuan} (Sebelumnya ${selectedProduct.stok})",
+                        text = "Stok setelah pengurangan: ${Formatters.number(after)} ${selectedProduct.satuan} (Sebelumnya ${Formatters.number(selectedProduct.stok)})",
                         style = MaterialTheme.typography.labelMedium,
                         color = DangerRed,
                         fontWeight = FontWeight.SemiBold
@@ -933,7 +933,7 @@ private fun WarehouseOpnameTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${entries.size} SKU diisi • Selisih nilai: ${Formatters.rupiah(totalSelisihNilai)}",
+                            text = "${Formatters.number(entries.size)} SKU diisi • Selisih nilai: ${Formatters.rupiah(totalSelisihNilai)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = if (totalSelisihNilai < 0) DangerRed else PrimaryBlue
@@ -976,7 +976,7 @@ private fun WarehouseOpnameTab(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(prod.namaProduk, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Sistem: ${prod.stok} ${prod.satuan} • HPP ${Formatters.rupiah(prod.hargaBeli)}",
+                            text = "Sistem: ${Formatters.number(prod.stok)} ${prod.satuan} • HPP ${Formatters.rupiah(prod.hargaBeli)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = SlateTextSecondary
                         )
@@ -987,7 +987,7 @@ private fun WarehouseOpnameTab(
                                 else -> DangerRed
                             }
                             Text(
-                                text = "Selisih: ${if (diff > 0) "+$diff" else "$diff"} (${Formatters.rupiah(diff * prod.hargaBeli)})",
+                                text = "Selisih: ${Formatters.signedNumber(diff)} (${Formatters.rupiah(diff * prod.hargaBeli)})",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = diffColor
@@ -999,7 +999,7 @@ private fun WarehouseOpnameTab(
                         value = rawInput,
                         onValueChange = { physicalCounts[prod.id] = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Fisik") },
-                        placeholder = { Text(prod.stok.toString()) },
+                        placeholder = { Text(Formatters.number(prod.stok)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.width(96.dp),
@@ -1017,7 +1017,7 @@ private fun WarehouseOpnameTab(
                 Spacer(Modifier.height(6.dp))
                 EconomicTableCard(
                     title = "Tabel Riwayat Stock Opname",
-                    subtitle = "${recentOpnames.size} catatan audit stok terbaru • Mata uang IDR",
+                    subtitle = "${Formatters.number(recentOpnames.size)} catatan audit stok terbaru • Mata uang IDR",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 560.dp,
                     modifier = Modifier.testTag("warehouse_opname_table")
@@ -1031,7 +1031,7 @@ private fun WarehouseOpnameTab(
                         EconomicHeaderCell("Nilai (Rp)", modifier = Modifier.weight(1.25f), align = TextAlign.End)
                     }
                     recentOpnames.forEachIndexed { idx, rec ->
-                        val sign = if (rec.selisih > 0) "+${rec.selisih}" else "${rec.selisih}"
+                        val sign = Formatters.signedNumber(rec.selisih)
                         val selisihColor = when {
                             rec.selisih == 0 -> SuccessGreen
                             rec.selisih > 0 -> PrimaryBlue
@@ -1063,8 +1063,8 @@ private fun WarehouseOpnameTab(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(0.9f)
                             )
-                            EconomicNumericCell(rec.stokSistem.toString(), modifier = Modifier.weight(0.55f))
-                            EconomicNumericCell(rec.stokFisik.toString(), modifier = Modifier.weight(0.55f))
+                            EconomicNumericCell(Formatters.number(rec.stokSistem), modifier = Modifier.weight(0.55f))
+                            EconomicNumericCell(Formatters.number(rec.stokFisik), modifier = Modifier.weight(0.55f))
                             EconomicNumericCell(
                                 text = sign,
                                 color = selisihColor,
@@ -1081,14 +1081,14 @@ private fun WarehouseOpnameTab(
                     }
                     EconomicTableFooterRow {
                         Text(
-                            text = "TOTAL SELISIH (${recentOpnames.size} ENTRI)",
+                            text = "TOTAL SELISIH (${Formatters.number(recentOpnames.size)} ENTRI)",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = SlateTextPrimary,
                             modifier = Modifier.weight(4.0f)
                         )
                         EconomicNumericCell(
-                            text = if (totalVariance > 0) "+$totalVariance" else "$totalVariance",
+                            text = Formatters.signedNumber(totalVariance),
                             color = if (totalVariance >= 0) PrimaryBlue else DangerRed,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(0.65f)
@@ -1431,7 +1431,7 @@ private fun WarehouseStockCardTab(movements: List<StockMovement>) {
                 val totalMutasiNilai = filtered.sumOf { kotlin.math.abs(it.qtyPerubahan) * it.hargaSatuan }
                 EconomicTableCard(
                     title = "Laporan Kartu Stok (Mutasi Persediaan)",
-                    subtitle = "Filter: $typeFilter • ${filtered.size} baris • Format Standar Ekonomi",
+                    subtitle = "Filter: $typeFilter • ${Formatters.number(filtered.size)} baris • Format Standar Ekonomi",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 640.dp,
                     modifier = Modifier.testTag("warehouse_stock_card_table")
@@ -1486,14 +1486,14 @@ private fun WarehouseStockCardTab(movements: List<StockMovement>) {
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(0.75f)
                                 )
-                                EconomicNumericCell(m.stokSebelum.toString(), modifier = Modifier.weight(0.55f))
+                                EconomicNumericCell(Formatters.number(m.stokSebelum), modifier = Modifier.weight(0.55f))
                                 EconomicNumericCell(
-                                    text = if (isPositive) "+${m.qtyPerubahan}" else "${m.qtyPerubahan}",
+                                    text = Formatters.signedNumber(m.qtyPerubahan),
                                     color = if (isPositive) SuccessGreen else DangerRed,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(0.65f)
                                 )
-                                EconomicNumericCell(m.stokSesudah.toString(), modifier = Modifier.weight(0.55f))
+                                EconomicNumericCell(Formatters.number(m.stokSesudah), modifier = Modifier.weight(0.55f))
                                 EconomicNumericCell(
                                     text = Formatters.rupiah(nilaiMutasi),
                                     color = SlateTextPrimary,
@@ -1504,14 +1504,14 @@ private fun WarehouseStockCardTab(movements: List<StockMovement>) {
                         }
                         EconomicTableFooterRow {
                             Text(
-                                text = "TOTAL MUTASI (${filtered.size} TRANSAKSI)",
+                                text = "TOTAL MUTASI (${Formatters.number(filtered.size)} TRANSAKSI)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SlateTextPrimary,
                                 modifier = Modifier.weight(3.3f)
                             )
                             EconomicNumericCell(
-                                text = if (totalNetQty > 0) "+$totalNetQty" else "$totalNetQty",
+                                text = Formatters.signedNumber(totalNetQty),
                                 color = if (totalNetQty >= 0) SuccessGreen else DangerRed,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(0.65f)

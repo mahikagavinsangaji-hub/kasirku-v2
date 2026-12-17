@@ -6,8 +6,8 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 
 /**
- * Displays integer numeric inputs using Indonesian thousand separators ('.')
- * while keeping the underlying state String as clean digits.
+ * Formats plain digit input with Indonesian thousand separators (e.g. 100000 -> 100.000)
+ * for display while keeping the underlying state String as raw digits.
  */
 class ThousandSeparatorVisualTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {

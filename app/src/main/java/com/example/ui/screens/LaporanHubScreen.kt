@@ -497,12 +497,12 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EconomistKpiTile("Omzet Lunas", Formatters.rupiah(grossRevenue), "${paidSales.size} trx lunas", PrimaryBlue, Modifier.weight(1f))
-                        EconomistKpiTile("Laba Kotor", Formatters.rupiah(grossProfit), "Margin ${String.format(Locale.US, "%.1f", grossMarginPct)}%", SuccessGreen, Modifier.weight(1f))
+                        EconomistKpiTile("Omzet Lunas", Formatters.rupiah(grossRevenue), "${Formatters.number(paidSales.size)} trx lunas", PrimaryBlue, Modifier.weight(1f))
+                        EconomistKpiTile("Laba Kotor", Formatters.rupiah(grossProfit), "Margin ${Formatters.percent(grossMarginPct)}", SuccessGreen, Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         EconomistKpiTile("Rata-rata (AOV)", Formatters.rupiah(aov), "HPP ${Formatters.rupiah(totalCogs)}", SlateTextPrimary, Modifier.weight(1f))
-                        EconomistKpiTile("Piutang Berjalan", Formatters.rupiah(piutang), "${unpaidSales.size} blm lunas", DangerRed, Modifier.weight(1f))
+                        EconomistKpiTile("Piutang Berjalan", Formatters.rupiah(piutang), "${Formatters.number(unpaidSales.size)} blm lunas", DangerRed, Modifier.weight(1f))
                     }
                     ReportExcelActionBar(
                         reportType = ReportExcelType.TRANSAKSI_PENJUALAN,
@@ -516,7 +516,7 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
         item {
             EconomicTableCard(
                 title = "Ikhtisar Kinerja Penjualan",
-                subtitle = "Periode: $period • ${periodSales.size} Transaksi"
+                subtitle = "Periode: $period • ${Formatters.number(periodSales.size)} Transaksi"
             ) {
                 EconomicTableHeaderRow {
                     EconomicHeaderCell("Uraian Akun", Modifier.weight(0.50f))
@@ -526,7 +526,7 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
                 EconomicCategoryDividerRow("A. Pendapatan & Harga Pokok")
                 EconomicTableDataRow(index = 0) {
                     Text("Penjualan Lunas (Omzet)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.50f))
-                    EconomicNumericCell("${paidSales.size}", Modifier.weight(0.16f))
+                    EconomicNumericCell(Formatters.number(paidSales.size), Modifier.weight(0.16f))
                     EconomicNumericCell(Formatters.number(grossRevenue), Modifier.weight(0.34f), SuccessGreen, FontWeight.SemiBold)
                 }
                 EconomicTableDataRow(index = 1) {
@@ -537,22 +537,22 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
                 EconomicCategoryDividerRow("B. Margin & Piutang")
                 EconomicTableDataRow(index = 0) {
                     Text(
-                        "Laba Kotor (${String.format(Locale.US, "%.1f", grossMarginPct)}%)",
+                        "Laba Kotor (${Formatters.percent(grossMarginPct)})",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(0.50f)
                     )
-                    EconomicNumericCell("${paidSales.size}", Modifier.weight(0.16f))
+                    EconomicNumericCell(Formatters.number(paidSales.size), Modifier.weight(0.16f))
                     EconomicNumericCell(Formatters.number(grossProfit), Modifier.weight(0.34f), PrimaryBlue, FontWeight.Bold)
                 }
                 EconomicTableDataRow(index = 1) {
                     Text("Piutang / Belum Lunas", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.50f))
-                    EconomicNumericCell("${unpaidSales.size}", Modifier.weight(0.16f))
+                    EconomicNumericCell(Formatters.number(unpaidSales.size), Modifier.weight(0.16f))
                     EconomicNumericCell(Formatters.number(piutang), Modifier.weight(0.34f), DangerRed)
                 }
                 EconomicTableFooterRow {
                     Text("TOTAL BRUTO", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.50f))
-                    EconomicNumericCell("${periodSales.size}", Modifier.weight(0.16f), PrimaryBlue, FontWeight.Bold)
+                    EconomicNumericCell(Formatters.number(periodSales.size), Modifier.weight(0.16f), PrimaryBlue, FontWeight.Bold)
                     EconomicNumericCell(Formatters.number(periodSales.sumOf { it.totalHarga }), Modifier.weight(0.34f), PrimaryBlue, FontWeight.Bold)
                 }
             }
@@ -561,7 +561,7 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
         item {
             val totalPeriodAmount = remember(periodSales) { periodSales.sumOf { it.totalHarga } }
             EconomicTableCard(
-                title = "Tabel Transaksi Penjualan (${periodSales.size} Baris)",
+                title = "Tabel Transaksi Penjualan (${Formatters.number(periodSales.size)} Baris)",
                 subtitle = "Ketuk baris transaksi untuk melihat pratinjau struk",
                 scrollableHorizontally = true,
                 minScrollTableWidth = 620.dp
@@ -629,7 +629,7 @@ private fun TransaksiPenjualanReportView(viewModel: KasirViewModel) {
                     }
                     EconomicTableFooterRow {
                         Text("TOTAL PENJUALAN", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.72f))
-                        EconomicNumericCell("${periodSales.size} trx", Modifier.weight(0.12f), PrimaryBlue, FontWeight.Bold)
+                        EconomicNumericCell("${Formatters.number(periodSales.size)} trx", Modifier.weight(0.12f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalPeriodAmount), Modifier.weight(0.16f), PrimaryBlue, FontWeight.Bold)
                     }
                 }
@@ -709,7 +709,7 @@ private fun OmzetPerBulanReportView(viewModel: KasirViewModel) {
                 EconomistKpiTile(
                     title = "Total Akumulasi Omzet",
                     value = Formatters.rupiah(totalAllRev),
-                    subtitle = "${monthlyStats.size} bulan tercatat",
+                    subtitle = "${Formatters.number(monthlyStats.size)} bulan tercatat",
                     accent = PrimaryBlue,
                     modifier = Modifier.weight(1f)
                 )
@@ -780,7 +780,8 @@ private fun OmzetPerBulanReportView(viewModel: KasirViewModel) {
                         val profit = st.revenue - st.cogs
                         val aov = if (st.txCount > 0) st.revenue / st.txCount else 0L
                         val momText = st.momGrowthPct?.let { g ->
-                            "${if (g >= 0.0) "+" else ""}${String.format(Locale.US, "%.1f", g)}%"
+                            val formattedPct = Formatters.percent(g)
+                            if (g > 0.0) "+$formattedPct" else formattedPct
                         } ?: "-"
                         val momColor = when {
                             st.momGrowthPct == null -> SlateTextMuted
@@ -789,7 +790,7 @@ private fun OmzetPerBulanReportView(viewModel: KasirViewModel) {
                         }
                         EconomicTableDataRow(index = idx) {
                             Text(st.yearMonth, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.14f))
-                            EconomicNumericCell("${st.txCount}", Modifier.weight(0.09f))
+                            EconomicNumericCell(Formatters.number(st.txCount), Modifier.weight(0.09f))
                             EconomicNumericCell(Formatters.number(st.revenue), Modifier.weight(0.20f), PrimaryBlue, FontWeight.SemiBold)
                             EconomicNumericCell(Formatters.number(st.cogs), Modifier.weight(0.18f), SlateTextSecondary)
                             EconomicNumericCell(Formatters.number(profit), Modifier.weight(0.19f), if (profit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
@@ -799,7 +800,7 @@ private fun OmzetPerBulanReportView(viewModel: KasirViewModel) {
                     }
                     EconomicTableFooterRow {
                         Text("TOTAL", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.14f))
-                        EconomicNumericCell("$totalTx", Modifier.weight(0.09f), PrimaryBlue, FontWeight.Bold)
+                        EconomicNumericCell(Formatters.number(totalTx), Modifier.weight(0.09f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalAllRev), Modifier.weight(0.20f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalCogs), Modifier.weight(0.18f), SlateTextPrimary, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(totalProfit), Modifier.weight(0.19f), if (totalProfit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
@@ -884,7 +885,7 @@ private fun ProdukTerlarisReportView(viewModel: KasirViewModel) {
             val sumProfit = remember(ranked) { ranked.sumOf { it.grossProfit } }
 
             EconomicTableCard(
-                title = "Tabel Produk Terlaris (${ranked.size} SKU)",
+                title = "Tabel Produk Terlaris (${Formatters.number(ranked.size)} SKU)",
                 subtitle = "Diurutkan berdasarkan kuantitas terjual terbanyak",
                 scrollableHorizontally = true,
                 minScrollTableWidth = 600.dp
@@ -904,7 +905,7 @@ private fun ProdukTerlarisReportView(viewModel: KasirViewModel) {
                         val sharePct = (item.qty * 100f) / totalUnits.toFloat()
                         EconomicTableDataRow(index = idx) {
                             Text(
-                                text = "${idx + 1}",
+                                text = Formatters.number(idx + 1),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (idx < 3) WarningAmber else SlateTextSecondary,
@@ -920,7 +921,7 @@ private fun ProdukTerlarisReportView(viewModel: KasirViewModel) {
                                 modifier = Modifier.weight(0.32f)
                             )
                             EconomicNumericCell("${Formatters.number(item.qty.toLong())} ${item.unit}", Modifier.weight(0.14f))
-                            EconomicNumericCell("${String.format(Locale.US, "%.1f", sharePct)}%", Modifier.weight(0.12f), SlateTextSecondary)
+                            EconomicNumericCell(Formatters.percent(sharePct.toDouble()), Modifier.weight(0.12f), SlateTextSecondary)
                             EconomicNumericCell(Formatters.number(item.revenue), Modifier.weight(0.17f), PrimaryBlue, FontWeight.SemiBold)
                             EconomicNumericCell(Formatters.number(item.grossProfit), Modifier.weight(0.17f), if (item.grossProfit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
                         }
@@ -928,7 +929,7 @@ private fun ProdukTerlarisReportView(viewModel: KasirViewModel) {
                     EconomicTableFooterRow {
                         Text("TOTAL", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.40f))
                         EconomicNumericCell(Formatters.number(sumQty.toLong()), Modifier.weight(0.14f), PrimaryBlue, FontWeight.Bold)
-                        EconomicNumericCell("100.0%", Modifier.weight(0.12f), SlateTextPrimary, FontWeight.Bold)
+                        EconomicNumericCell(Formatters.percent(100.0), Modifier.weight(0.12f), SlateTextPrimary, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(sumRev), Modifier.weight(0.17f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(sumProfit), Modifier.weight(0.17f), if (sumProfit >= 0L) SuccessGreen else DangerRed, FontWeight.Bold)
                     }
@@ -969,7 +970,7 @@ private fun PenjualanTerbesarReportView(viewModel: KasirViewModel) {
                 EconomistKpiTile(
                     title = "Rata-rata Nilai Struk",
                     value = Formatters.rupiah(avgTicket),
-                    subtitle = "Benchmark ${paid.size} trx",
+                    subtitle = "Benchmark ${Formatters.number(paid.size)} trx",
                     accent = PrimaryBlue,
                     modifier = Modifier.weight(1f)
                 )
@@ -998,7 +999,7 @@ private fun PenjualanTerbesarReportView(viewModel: KasirViewModel) {
             val topItemsSum = remember(topList) { topList.sumOf { trx -> trx.parseItems().sumOf { it.qty } } }
 
             EconomicTableCard(
-                title = "Tabel Penjualan Terbesar (Top ${topList.size})",
+                title = "Tabel Penjualan Terbesar (Top ${Formatters.number(topList.size)})",
                 subtitle = "Ketuk baris untuk melihat struk transaksi",
                 scrollableHorizontally = true,
                 minScrollTableWidth = 580.dp
@@ -1017,7 +1018,7 @@ private fun PenjualanTerbesarReportView(viewModel: KasirViewModel) {
                         val itemsCount = trx.parseItems().sumOf { it.qty }
                         EconomicTableDataRow(index = idx, onClick = { selectedReceipt = trx }) {
                             Text(
-                                text = "${idx + 1}",
+                                text = Formatters.number(idx + 1),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (idx < 3) WarningAmber else SlateTextSecondary,
@@ -1040,13 +1041,13 @@ private fun PenjualanTerbesarReportView(viewModel: KasirViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(0.28f)
                             )
-                            EconomicNumericCell("$itemsCount", Modifier.weight(0.11f))
+                            EconomicNumericCell(Formatters.number(itemsCount), Modifier.weight(0.11f))
                             EconomicNumericCell(Formatters.number(trx.totalHarga), Modifier.weight(0.21f), SuccessGreen, FontWeight.Bold)
                         }
                     }
                     EconomicTableFooterRow {
-                        Text("TOTAL TOP ${topList.size}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.68f))
-                        EconomicNumericCell("$topItemsSum", Modifier.weight(0.11f), PrimaryBlue, FontWeight.Bold)
+                        Text("TOTAL TOP ${Formatters.number(topList.size)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.68f))
+                        EconomicNumericCell(Formatters.number(topItemsSum), Modifier.weight(0.11f), PrimaryBlue, FontWeight.Bold)
                         EconomicNumericCell(Formatters.number(topSum), Modifier.weight(0.21f), SuccessGreen, FontWeight.Bold)
                     }
                 }
@@ -1155,7 +1156,7 @@ private fun ArusKasReportView(viewModel: KasirViewModel) {
 
             item {
                 EconomicTableCard(
-                    title = "Buku Catatan Arus Kas (${cashFlows.size} Entri)",
+                    title = "Buku Catatan Arus Kas (${Formatters.number(cashFlows.size)} Entri)",
                     subtitle = "Rincian transaksi kas masuk dan keluar",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 580.dp
@@ -1202,7 +1203,7 @@ private fun ArusKasReportView(viewModel: KasirViewModel) {
                                     modifier = Modifier.weight(0.10f)
                                 )
                                 EconomicNumericCell(
-                                    text = "${if (isMasuk) "+" else "-"}${Formatters.number(kas.nominal)}",
+                                    text = Formatters.signedNumber(if (isMasuk) kas.nominal else -kas.nominal),
                                     color = if (isMasuk) SuccessGreen else DangerRed,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(0.20f)
@@ -1212,7 +1213,7 @@ private fun ArusKasReportView(viewModel: KasirViewModel) {
                         EconomicTableFooterRow {
                             Text("NET ARUS KAS", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.80f))
                             EconomicNumericCell(
-                                text = "${if (netManualCashFlow >= 0L) "+" else "-"}${Formatters.number(kotlin.math.abs(netManualCashFlow))}",
+                                text = Formatters.signedNumber(netManualCashFlow),
                                 color = if (netManualCashFlow >= 0L) SuccessGreen else DangerRed,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(0.20f)
@@ -1254,7 +1255,7 @@ fun RiwayatTutupKasirContent(viewModel: KasirViewModel) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Audit Penutupan Kasir", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("${records.size} riwayat shift tersimpan", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
+                        Text("${Formatters.number(records.size)} riwayat shift tersimpan", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
                     }
                     Button(
                         onClick = { showTutupKasirModal = true },
@@ -1288,7 +1289,7 @@ fun RiwayatTutupKasirContent(viewModel: KasirViewModel) {
         ) {
             item {
                 EconomicTableCard(
-                    title = "Tabel Audit Tutup Kasir (${records.size} Shift)",
+                    title = "Tabel Audit Tutup Kasir (${Formatters.number(records.size)} Shift)",
                     subtitle = "Rekonsiliasi Kas Sistem vs Kas Fisik Laci (Satuan: Rp)",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 660.dp
@@ -1323,12 +1324,12 @@ fun RiwayatTutupKasirContent(viewModel: KasirViewModel) {
                                         Text(rec.catatan, style = MaterialTheme.typography.labelSmall, color = SlateTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                EconomicNumericCell("${rec.totalTransaksi}", Modifier.weight(0.08f))
+                                EconomicNumericCell(Formatters.number(rec.totalTransaksi), Modifier.weight(0.08f))
                                 EconomicNumericCell(Formatters.number(rec.modalAwal), Modifier.weight(0.16f), SlateTextSecondary)
                                 EconomicNumericCell(Formatters.number(rec.kasSeharusnya), Modifier.weight(0.17f))
                                 EconomicNumericCell(Formatters.number(rec.kasFisik), Modifier.weight(0.17f), PrimaryBlue, FontWeight.SemiBold)
                                 EconomicNumericCell(
-                                    text = "$diffPrefix${Formatters.number(kotlin.math.abs(rec.selisih))}",
+                                    text = Formatters.signedNumber(rec.selisih),
                                     color = diffColor,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(0.16f)
@@ -1337,12 +1338,12 @@ fun RiwayatTutupKasirContent(viewModel: KasirViewModel) {
                         }
                         EconomicTableFooterRow {
                             Text("TOTAL AUDIT", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.26f))
-                            EconomicNumericCell("$totalAuditTrx", Modifier.weight(0.08f), PrimaryBlue, FontWeight.Bold)
+                            EconomicNumericCell(Formatters.number(totalAuditTrx), Modifier.weight(0.08f), PrimaryBlue, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalModal), Modifier.weight(0.16f), SlateTextPrimary, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalSistem), Modifier.weight(0.17f), SlateTextPrimary, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalFisik), Modifier.weight(0.17f), PrimaryBlue, FontWeight.Bold)
                             EconomicNumericCell(
-                                text = "${if (totalSelisih > 0L) "+" else if (totalSelisih < 0L) "-" else ""}${Formatters.number(kotlin.math.abs(totalSelisih))}",
+                                text = Formatters.signedNumber(totalSelisih),
                                 color = if (totalSelisih == 0L) PrimaryBlue else if (totalSelisih > 0L) SuccessGreen else DangerRed,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(0.16f)

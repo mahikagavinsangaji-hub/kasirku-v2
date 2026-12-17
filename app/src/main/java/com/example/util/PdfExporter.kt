@@ -73,7 +73,7 @@ object PdfExporter {
         val totalPengeluaran = summary.kasKeluar
         return listOf(
             AccRow("A. PENDAPATAN", null, isGroupHeader = true),
-            AccRow("   Pendapatan Penjualan (${summary.totalTransaksiSelesai} transaksi selesai)", summary.pemasukanPenjualan),
+            AccRow("   Pendapatan Penjualan (${Formatters.number(summary.totalTransaksiSelesai)} transaksi selesai)", summary.pemasukanPenjualan),
             AccRow("   Pendapatan / Kas Masuk Lain-lain", summary.kasMasukLain),
             AccRow("   Total Pendapatan", totalPendapatan, isTotal = true),
             AccRow("B. PENGELUARAN", null, isGroupHeader = true),
@@ -109,7 +109,7 @@ object PdfExporter {
                             trxLabel = if (i == 0) "${t.tanggal} ${t.idTransaksi.takeLast(6)}" else "  \"",
                             kasir = if (i == 0) t.kasir else "",
                             itemName = item.namaProduk,
-                            qtyLabel = "${item.qty} ${item.satuan}",
+                            qtyLabel = "${Formatters.number(item.qty)} ${item.satuan}",
                             qty = item.qty,
                             subtotal = item.subtotal
                         )
@@ -345,9 +345,9 @@ object PdfExporter {
 
             val drawTableHeader: () -> Unit = {
                 val sectionTitle = if (accountingSummary != null) {
-                    "II. TABEL RINCIAN TRANSAKSI & ARUS KAS (EKONOM PRO — ${document.rows.size} BARIS)"
+                    "II. TABEL RINCIAN TRANSAKSI & ARUS KAS (EKONOM PRO — ${Formatters.number(document.rows.size)} BARIS)"
                 } else {
-                    "TABEL RINCIAN EKONOM PRO (${document.rows.size} BARIS)"
+                    "TABEL RINCIAN EKONOM PRO (${Formatters.number(document.rows.size)} BARIS)"
                 }
                 canvas.drawText(sectionTitle, LANDSCAPE_MARGIN, y + 9f, sectionPaint)
                 y += 14f
@@ -378,7 +378,7 @@ object PdfExporter {
                     if (idx % 2 == 1) {
                         canvas.drawRect(LANDSCAPE_MARGIN, y, contentRight, y + rowH, zebraBg)
                     }
-                    canvas.drawText(r.no.toString(), colStarts[0] + 4f, y + 11f, cellLeft)
+                    canvas.drawText(Formatters.number(r.no), colStarts[0] + 4f, y + 11f, cellLeft)
                     canvas.drawText(r.tanggalWaktu.take(16), colStarts[1] + 4f, y + 11f, cellLeft)
                     canvas.drawText(r.kodeReferensi.take(14), colStarts[2] + 4f, y + 11f, cellLeft)
                     canvas.drawText(r.keteranganItem.take(30), colStarts[3] + 4f, y + 11f, cellLeft)
@@ -399,7 +399,7 @@ object PdfExporter {
             canvas.drawRect(LANDSCAPE_MARGIN, y, contentRight, y + totH, totalBg)
             canvas.drawLine(LANDSCAPE_MARGIN, y, contentRight, y, ruleThick)
             canvas.drawLine(LANDSCAPE_MARGIN, y + totH, contentRight, y + totH, ruleThick)
-            canvas.drawText("TOTAL / RINGKASAN AKHIR (${document.rows.size} baris)", colStarts[0] + 4f, y + 13f, cellLeftBold)
+            canvas.drawText("TOTAL / RINGKASAN AKHIR (${Formatters.number(document.rows.size)} baris)", colStarts[0] + 4f, y + 13f, cellLeftBold)
             canvas.drawText(Formatters.number(document.totalKuantitas), colEnds[5] - 4f, y + 13f, cellRightBold)
             canvas.drawText("-", colEnds[6] - 4f, y + 13f, cellRightBold)
             canvas.drawText(EkonomProReport.formatRp(document.totalSubtotalBruto), colEnds[7] - 4f, y + 13f, cellRightBold)
@@ -452,7 +452,7 @@ object PdfExporter {
         val docModel = ReportExcelCodec.buildWarehouseProductsDocument(
             products = products,
             storeName = storeName,
-            periodLabel = "Gudang (${summary.totalSku} SKU / ${summary.totalUnit} unit • ${movements.size} mutasi)"
+            periodLabel = "Gudang (${Formatters.number(summary.totalSku)} SKU / ${Formatters.number(summary.totalUnit)} unit • ${Formatters.number(movements.size)} mutasi)"
         )
         return exportEkonomProPdf(
             context = context,

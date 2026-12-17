@@ -2220,8 +2220,21 @@ class ExampleRobolectricTest {
             com.example.sync.WeakNetworkSyncStabilizer.WEAK_NETWORK_BATCH_SIZE,
             com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchSize()
         )
+        assertEquals(
+            com.example.sync.WeakNetworkSyncStabilizer.WEAK_NETWORK_BATCH_PACING_MS,
+            com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchPacingMs()
+        )
+        repeat(com.example.sync.WeakNetworkSyncStabilizer.CIRCUIT_BREAKER_THRESHOLD) {
+            com.example.sync.WeakNetworkSyncStabilizer.recordLatency(4_000L, succeeded = false, nowMs = 10_000L)
+        }
+        assertFalse(com.example.sync.WeakNetworkSyncStabilizer.canAttemptSyncNow(nowMs = 11_000L))
+        assertTrue(com.example.sync.WeakNetworkSyncStabilizer.remainingCircuitCooldownMs(nowMs = 11_000L) > 0L)
+        assertTrue(com.example.sync.WeakNetworkSyncStabilizer.canAttemptSyncNow(nowMs = 30_000L))
+
         com.example.sync.WeakNetworkSyncStabilizer.resetHealth()
         assertTrue(com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(java.net.SocketTimeoutException()))
+        assertTrue(com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(javax.net.ssl.SSLException("reset")))
+        assertFalse(com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(kotlinx.coroutines.CancellationException()))
         assertFalse(
             com.example.sync.WeakNetworkSyncStabilizer.shouldRetryTransientException(
                 com.example.data.remote.PrivateApiException(401, "Unauthorized")

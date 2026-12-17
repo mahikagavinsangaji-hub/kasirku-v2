@@ -8,6 +8,7 @@ import com.example.domain.model.RollConsumeResult
 import com.example.domain.model.RollError
 import com.example.domain.model.RollServerConfig
 import com.example.domain.model.RollServerState
+import com.example.util.Formatters
 import com.example.util.WhatsAppManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -342,19 +343,19 @@ class RollViewModel(
                         _rollInsufficientMessage.value = null
                         coordinator.emitMessage(
                             if (updated.isUnlimitedValid()) "Paket Unlimited aktif! Silakan lanjutkan transaksi."
-                            else "Saldo rol diperbarui: $remaining rol tersedia."
+                            else "Saldo rol diperbarui: ${Formatters.number(remaining)} rol tersedia."
                         )
                     } else {
                         _rollInsufficientMessage.value =
                             "Saldo rol masih habis. Silakan hubungi tim Layanan Pelanggan (Customer Service) kami untuk bantuan lebih lanjut."
                     }
                 } else {
-                    val balanceText = if (updated.isUnlimitedValid()) "UNLIMITED" else "$remaining rol tersedia"
+                    val balanceText = if (updated.isUnlimitedValid()) "UNLIMITED" else "${Formatters.number(remaining)} rol tersedia"
                     coordinator.emitMessage(
                         when {
-                            updated.maintenanceMode -> "Server Maintenance · Antrean Lokal (${updated.outbox.size}) • $balanceText."
+                            updated.maintenanceMode -> "Server Maintenance · Antrean Lokal (${Formatters.number(updated.outbox.size)}) • $balanceText."
                             updated.isUnlimitedValid() -> "Saldo Rol: UNLIMITED AKTIF."
-                            else -> "Saldo Rol tersinkron ($remaining tersedia)."
+                            else -> "Saldo Rol tersinkron (${Formatters.number(remaining)} tersedia)."
                         }
                     )
                 }
@@ -394,7 +395,7 @@ class RollViewModel(
             rollClient.logout()
             resetModalStatesOnLogout()
             if (unsentOutbox > 0) {
-                coordinator.emitMessage("Akun Roll Server keluar. Peringatan: $unsentOutbox transaksi rol offline belum sempat terkirim.")
+                coordinator.emitMessage("Akun Roll Server keluar. Peringatan: ${Formatters.number(unsentOutbox)} transaksi rol offline belum sempat terkirim.")
             } else {
                 coordinator.emitMessage("Akun toko Roll Server keluar. Data kasir lokal tetap aman.")
             }
@@ -412,10 +413,10 @@ class RollViewModel(
         res.onSuccess { consumeRes ->
             when (consumeRes) {
                 is RollConsumeResult.Offline -> {
-                    coordinator.emitMessage("Mode offline: transaksi dicatat di antrean rol (${consumeRes.queuedCount}).")
+                    coordinator.emitMessage("Mode offline: transaksi dicatat di antrean rol (${Formatters.number(consumeRes.queuedCount)}).")
                 }
                 is RollConsumeResult.Maintenance -> {
-                    coordinator.emitMessage("Server Maintenance · Antrean Lokal (${consumeRes.queuedCount}). Transaksi tetap diproses.")
+                    coordinator.emitMessage("Server Maintenance · Antrean Lokal (${Formatters.number(consumeRes.queuedCount)}). Transaksi tetap diproses.")
                 }
                 is RollConsumeResult.Online -> Unit
             }

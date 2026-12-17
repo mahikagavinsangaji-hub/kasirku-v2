@@ -315,7 +315,7 @@ fun ProductManagementScreen(
                                 modifier = Modifier.testTag("product_select_all_checkbox")
                             )
                             Text(
-                                text = "Pilih Semua (${filteredProducts.size})",
+                                text = "Pilih Semua (${Formatters.number(filteredProducts.size)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = SlateTextPrimary
                             )
@@ -331,11 +331,11 @@ fun ProductManagementScreen(
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Hapus (${selectedIds.size})")
+                                Text("Hapus (${Formatters.number(selectedIds.size)})")
                             }
                         } else {
                             Text(
-                                text = "${products.size} Produk",
+                                text = "${Formatters.number(products.size)} Produk",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = PrimaryBlue,
                                 fontWeight = FontWeight.SemiBold
@@ -457,7 +457,7 @@ fun ProductManagementScreen(
                                         text = "Exp: ${product.expiredDate}" + when {
                                             daysLeft == null -> ""
                                             daysLeft < 0 -> " (Kadaluarsa)"
-                                            daysLeft <= 7 -> " (${daysLeft}h lagi)"
+                                            daysLeft <= 7 -> " (${Formatters.number(daysLeft)}h lagi)"
                                             else -> ""
                                         },
                                         style = MaterialTheme.typography.labelSmall,
@@ -599,8 +599,8 @@ fun ProductManagementScreen(
     if (showBulkDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            title = { Text("Hapus ${selectedIds.size} Produk?") },
-            text = { Text("Sebanyak ${selectedIds.size} produk terpilih akan dihapus permanen dari perangkat dan disinkronkan ke server cloud.") },
+            title = { Text("Hapus ${Formatters.number(selectedIds.size)} Produk?") },
+            text = { Text("Sebanyak ${Formatters.number(selectedIds.size)} produk terpilih akan dihapus permanen dari perangkat dan disinkronkan ke server cloud.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -641,7 +641,7 @@ fun ProductManagementScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Pilih Kategori Usaha", fontWeight = FontWeight.Bold)
                     Text(
-                        text = "${BusinessTemplates.all.size} Kategori • $totalTemplateItems Produk Profesional",
+                        text = "${Formatters.number(BusinessTemplates.all.size)} Kategori • ${Formatters.number(totalTemplateItems)} Produk Profesional",
                         style = MaterialTheme.typography.bodySmall,
                         color = SlateTextSecondary
                     )
@@ -701,7 +701,7 @@ fun ProductManagementScreen(
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
-                                            text = "${tpl.items.size} item",
+                                            text = "${Formatters.number(tpl.items.size)} item",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = PrimaryBlue,
@@ -775,7 +775,7 @@ private fun TemplateProductSelectionDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${selectedCodes.size} / ${template.items.size} dipilih", style = MaterialTheme.typography.bodySmall)
+                    Text("${Formatters.number(selectedCodes.size)} / ${Formatters.number(template.items.size)} dipilih", style = MaterialTheme.typography.bodySmall)
                     TextButton(
                         onClick = {
                             selectedCodes = if (selectedCodes.size == template.items.size) emptySet()

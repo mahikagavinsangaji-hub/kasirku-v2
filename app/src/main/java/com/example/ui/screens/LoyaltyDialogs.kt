@@ -202,7 +202,7 @@ fun CustomerLoyaltyAdjustDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Saat ini: ${customer.loyaltyPoints} poin • Saldo ${Formatters.rupiah(customer.creditBalance)}",
+                    "Saat ini: ${Formatters.number(customer.loyaltyPoints)} poin • Saldo ${Formatters.rupiah(customer.creditBalance)}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = PrimaryBlue

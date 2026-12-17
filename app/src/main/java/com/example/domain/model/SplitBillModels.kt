@@ -98,9 +98,9 @@ object SplitBillCalculator {
     fun formatShareUnits(units: Double, satuan: String): String {
         val roundedInt = units.roundToInt()
         val qtyText = if (abs(units - roundedInt) < 0.005) {
-            com.example.util.Formatters.number(roundedInt)
+            roundedInt.toString()
         } else {
-            com.example.util.Formatters.decimal(units, maxFractionDigits = 2)
+            String.format(java.util.Locale.US, "%.2f", units).trimEnd('0').trimEnd('.')
         }
         val cleanUnit = satuan.trim().ifBlank { "pcs" }
         return "$qtyText $cleanUnit"

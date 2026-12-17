@@ -152,7 +152,7 @@ fun SalesReturnNotaDialog(
                 returned.forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("${item.qty} ${item.satuan} x ${item.namaProduk}", style = MaterialTheme.typography.bodySmall)
+                            Text("${Formatters.number(item.qty)} ${item.satuan} x ${item.namaProduk}", style = MaterialTheme.typography.bodySmall)
                             Text(
                                 if (item.restoreStock) "Dipulihkan ke stok gudang" else "Tidak dipulihkan (${item.kondisi})",
                                 style = MaterialTheme.typography.labelSmall,
@@ -169,7 +169,7 @@ fun SalesReturnNotaDialog(
                     Text("Barang Pengganti:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     exchanged.forEach { item ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${item.qty} ${item.satuan} x ${item.namaProduk}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Text("${Formatters.number(item.qty)} ${item.satuan} x ${item.namaProduk}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             Text(Formatters.rupiah(item.subtotal), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -199,7 +199,7 @@ fun SalesReturnNotaDialog(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Unit Stok Dipulihkan", style = MaterialTheme.typography.bodySmall)
-                    Text("+${record.stockRestoredCount} unit", fontWeight = FontWeight.Bold, color = SuccessGreen)
+                    Text("+${Formatters.number(record.stockRestoredCount)} unit", fontWeight = FontWeight.Bold, color = SuccessGreen)
                 }
             }
         },

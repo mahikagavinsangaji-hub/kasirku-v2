@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.DashboardQuickMenu
+import com.example.domain.model.RollConnectionStatus
 import com.example.domain.model.RollServerConfig
 import android.Manifest
 import android.content.Context
@@ -92,7 +93,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.sync.SyncNotificationHelper
 import com.example.ui.components.CustomerServiceDrawerBannerButton
-import com.example.ui.components.FrozenHeaderStoreAndRollStrip
 import com.example.ui.components.LowRollWarningDialog
 import com.example.ui.components.OfflineModeBanner
 import com.example.ui.components.PostLoginProfileSummaryDialog
@@ -411,6 +411,8 @@ fun OwnerMainScreen(
                     shadowElevation = 2.dp
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        val showCenterRollChip = rollState.isLoggedIn() ||
+                            rollState.connectionStatus() == RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -455,20 +457,32 @@ fun OwnerMainScreen(
                                 )
                             }
 
+                            if (showCenterRollChip) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    TopBarRollBalanceChip(
+                                        rollState = rollState,
+                                        isSyncing = rollSyncLoading,
+                                        onSyncClick = { viewModel.syncRollBalance(force = true) },
+                                        onOpenAuthModal = { initialTab -> viewModel.openRollAuthModal(initialTab) },
+                                        onLogoutRoll = { viewModel.logoutRollServer() },
+                                        onContactCustomerService = { viewModel.openCustomerServiceWhatsapp(context) },
+                                        onNotify = { msg -> viewModel.emitMessage(msg) }
+                                    )
+                                }
+                            }
+
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(end = 4.dp)
+                                modifier = if (showCenterRollChip) {
+                                    Modifier.weight(1f).padding(end = 4.dp)
+                                } else {
+                                    Modifier.padding(end = 4.dp)
+                                }
                             ) {
-                                TopBarRollBalanceChip(
-                                    rollState = rollState,
-                                    isSyncing = rollSyncLoading,
-                                    onSyncClick = { viewModel.syncRollBalance(force = true) },
-                                    onOpenAuthModal = { initialTab -> viewModel.openRollAuthModal(initialTab) },
-                                    onLogoutRoll = { viewModel.logoutRollServer() },
-                                    onContactCustomerService = { viewModel.openCustomerServiceWhatsapp(context) },
-                                    onNotify = { msg -> viewModel.emitMessage(msg) }
-                                )
                                 SyncStatusPill(
                                     syncStatus = syncStatus,
                                     pendingCount = pendingSyncCount,
@@ -483,7 +497,6 @@ fun OwnerMainScreen(
                                 )
                             }
                         }
-                        FrozenHeaderStoreAndRollStrip(rollState = rollState)
                     }
                 }
             }

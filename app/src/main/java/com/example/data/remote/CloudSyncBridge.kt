@@ -35,6 +35,7 @@ object CloudSyncBridge {
     private const val DELTA_LOOKBACK_BUFFER_MS = 10_000L
     private const val FULL_RECONCILE_INTERVAL_MS = 3L * 60L * 60L * 1000L
     private const val TABLE_PULL_PACING_MS = 50L
+    private const val TABLE_PUSH_PACING_MS = 40L
 
     private suspend fun safeOptionalPush(
         table: String,
@@ -318,6 +319,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "users", pendingUsers.map { userToJson(it) }
             )
             dao.markAllUsersSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val pendingCustomers = dao.observePendingSyncCustomers().first()
@@ -326,6 +328,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "customers", pendingCustomers.map { customerToJson(it) }
             )
             dao.markAllCustomersSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val pendingProducts = dao.observePendingSyncProducts().first()
@@ -334,6 +337,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "products", pendingProducts.map { productToJson(it) }
             )
             dao.markAllProductsSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val pendingTransactions = dao.observePendingSyncTransactions().first()
@@ -342,6 +346,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "transactions", pendingTransactions.map { transactionToJson(it) }
             )
             dao.markAllTransactionsSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val pendingCashFlows = dao.observePendingSyncCashFlows().first()
@@ -350,6 +355,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "cash_flows", pendingCashFlows.map { cashFlowToJson(it) }
             )
             dao.markAllCashFlowsSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val storeSettings = dao.getStoreSettingsOnce()
@@ -358,6 +364,7 @@ object CloudSyncBridge {
                 baseUrl, authToken, clientKey, "store_settings", listOf(storeSettingsToJson(storeSettings))
             )
             dao.markStoreSettingsSynced()
+            kotlinx.coroutines.delay(TABLE_PUSH_PACING_MS)
         }
 
         val pendingSuppliers = dao.observePendingSyncSuppliers().first()
@@ -627,6 +634,7 @@ object CloudSyncBridge {
             applied += deltaCust.size
         }
 
+        kotlinx.coroutines.delay(TABLE_PULL_PACING_MS)
         val delProd = sessionPrefs.getPendingDeletedProducts()
         val deltaProd = PrivateApiClient.fetchTable(baseUrl, authToken, clientKey, "products", updatedAfterMs)
             .map { jsonToProduct(it) }
@@ -636,6 +644,7 @@ object CloudSyncBridge {
             applied += deltaProd.size
         }
 
+        kotlinx.coroutines.delay(TABLE_PULL_PACING_MS)
         val delTrx = sessionPrefs.getPendingDeletedTransactions()
         val deltaTrx = PrivateApiClient.fetchTable(baseUrl, authToken, clientKey, "transactions", updatedAfterMs)
             .map { jsonToTransaction(it) }

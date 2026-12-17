@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,13 +127,18 @@ class DeveloperModeAndSecurityTest {
     }
 
     @Test
-    fun `top bar roll chip hides disconnected prompt everywhere and displays active balances cleanly`() {
+    fun `top bar roll chip centers cleanly and cloud sync icon displays without status text`() {
         var activeState by mutableStateOf(com.example.domain.model.RollServerState())
+        var syncState by mutableStateOf<com.example.sync.SyncStatus>(com.example.sync.SyncStatus.Syncing)
 
         composeRule.setContent {
             KasirKuTheme {
                 androidx.compose.material3.Surface {
-                    androidx.compose.foundation.layout.Column {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.weight(1f))
                         com.example.ui.components.TopBarRollBalanceChip(
                             rollState = activeState,
                             isSyncing = false,
@@ -142,27 +148,33 @@ class DeveloperModeAndSecurityTest {
                             onContactCustomerService = {},
                             onNotify = {}
                         )
-                        com.example.ui.components.FrozenHeaderStoreAndRollStrip(
-                            rollState = activeState
-                        )
+                        androidx.compose.foundation.layout.Box(
+                            modifier = androidx.compose.ui.Modifier.weight(1f),
+                            contentAlignment = androidx.compose.ui.Alignment.CenterEnd
+                        ) {
+                            com.example.ui.components.SyncStatusPill(
+                                syncStatus = syncState,
+                                pendingCount = 0,
+                                isCloudConnected = true,
+                                onClick = {}
+                            )
+                        }
                     }
                 }
             }
         }
         composeRule.waitForIdle()
 
-        // Disconnected state must not show any chip, store strip, or disconnected connection prompt
+        // Disconnected state must not show any roll chip or prompt; sync pill has no "Sinkron..." / "Disinkron" text
         composeRule.onNodeWithTag("topbar_roll_balance_chip").assertDoesNotExist()
         composeRule.onNodeWithTag("frozen_header_store_roll_strip").assertDoesNotExist()
         composeRule.onNodeWithTag("roll_open_auth_modal_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("sync_status_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("Sinkron...").assertDoesNotExist()
+        composeRule.onNodeWithText("Disinkron", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Belum Terhubung").assertDoesNotExist()
-        composeRule.onNodeWithText("Masuk / Daftar Akun Toko").assertDoesNotExist()
-        composeRule.onNodeWithText(
-            "Hubungkan akun toko Roll Server untuk memakai Rol Utama, Rol Cadangan, dan mode transaksi offline.",
-            substring = true
-        ).assertDoesNotExist()
 
-        // Connected state displays separated rolls in chip + frozen header strip with store code
+        // Connected state displays centered roll chip and icon-only synced cloud pill (no timestamp/disinkron text)
         composeRule.runOnIdle {
             activeState = com.example.domain.model.RollServerState(
                 token = "tok-active-1",
@@ -172,19 +184,22 @@ class DeveloperModeAndSecurityTest {
                 rollBalance = 50,
                 reserveRollBalance = 30
             )
+            syncState = com.example.sync.SyncStatus.Synced("Tersinkron 12:00", "12:00")
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("topbar_roll_balance_chip").assertIsDisplayed()
         composeRule.onNodeWithText("50 + 30").assertIsDisplayed()
-        composeRule.onNodeWithTag("frozen_header_store_roll_strip").assertIsDisplayed()
-        composeRule.onNodeWithText("Kode Toko: TOKO100").assertIsDisplayed()
-        composeRule.onNodeWithText("Rol: 50").assertIsDisplayed()
-        composeRule.onNodeWithText("Cadangan: 30").assertIsDisplayed()
+        composeRule.onNodeWithTag("sync_status_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("12:00").assertDoesNotExist()
+        composeRule.onNodeWithText("Tersinkron", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Kode Toko: TOKO100").assertDoesNotExist()
+
         composeRule.onNodeWithTag("topbar_roll_balance_chip").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Akun Aktif").assertIsDisplayed()
+        composeRule.onNodeWithText("Kode Toko: TOKO100").assertIsDisplayed()
         composeRule.onNodeWithText("Rol Utama").assertIsDisplayed()
         composeRule.onNodeWithText("50").assertIsDisplayed()
         composeRule.onNodeWithText("Rol Cadangan").assertIsDisplayed()

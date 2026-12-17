@@ -5,7 +5,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.data.local.SessionPreferences
 import kotlinx.coroutines.flow.first
-import java.io.IOException
 
 class CloudSyncWorker(
     appContext: Context,
@@ -22,7 +21,11 @@ class CloudSyncWorker(
             Result.success()
         } else {
             val err = syncResult.exceptionOrNull()
-            if (err is IOException) Result.retry() else Result.failure()
+            if (err != null && WeakNetworkSyncStabilizer.shouldRetryTransientException(err)) {
+                Result.retry()
+            } else {
+                Result.failure()
+            }
         }
     }
 }

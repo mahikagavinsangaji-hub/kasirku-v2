@@ -1120,100 +1120,82 @@ fun SyncStatusPill(
     modifier: Modifier = Modifier,
     isCloudConnected: Boolean = true
 ) {
-    val pillState = when {
-        !isCloudConnected -> QuadPill(
-            SlateSurfaceVariant, SlateTextMuted, Icons.Default.CloudOff, ""
+    val iconSpec = when {
+        !isCloudConnected -> SyncIconSpec(
+            bg = SlateSurfaceVariant,
+            fg = SlateTextMuted,
+            icon = Icons.Default.CloudOff,
+            description = "Cloud Belum Terhubung"
         )
-        syncStatus is SyncStatus.Syncing -> QuadPill(
-            PrimaryBlueContainer, PrimaryBlue, Icons.Default.CloudSync, "Sinkron..."
+        syncStatus is SyncStatus.Syncing -> SyncIconSpec(
+            bg = PrimaryBlueContainer,
+            fg = PrimaryBlue,
+            icon = Icons.Default.CloudSync,
+            description = "Sedang sinkronisasi"
         )
-        pendingCount > 0 && syncStatus is SyncStatus.OfflinePending -> QuadPill(
-            WarningAmberContainer,
-            WarningAmber,
-            Icons.Default.CloudOff,
-            "Pastikan jaringan internet ada (${Formatters.number(pendingCount)})"
+        pendingCount > 0 || syncStatus is SyncStatus.OfflinePending || syncStatus is SyncStatus.Error -> SyncIconSpec(
+            bg = WarningAmberContainer,
+            fg = WarningAmber,
+            icon = Icons.Default.CloudOff,
+            description = if (pendingCount > 0) {
+                "Menunggu sinkronisasi (${Formatters.number(pendingCount)} data)"
+            } else {
+                "Pastikan jaringan internet ada"
+            }
         )
-        pendingCount > 0 -> QuadPill(
-            WarningAmberContainer, WarningAmber, Icons.Default.CloudOff, "${Formatters.number(pendingCount)} Antrean"
+        syncStatus is SyncStatus.Synced -> SyncIconSpec(
+            bg = SuccessGreenContainer,
+            fg = SuccessGreen,
+            icon = Icons.Default.CloudDone,
+            description = "Cloud Terhubung (${syncStatus.timestampLabel})"
         )
-        syncStatus is SyncStatus.OfflinePending -> QuadPill(
-            WarningAmberContainer,
-            WarningAmber,
-            Icons.Default.CloudOff,
-            "Pastikan jaringan internet ada"
-        )
-        syncStatus is SyncStatus.Error -> QuadPill(
-            WarningAmberContainer,
-            WarningAmber,
-            Icons.Default.CloudOff,
-            "Pastikan jaringan internet ada"
-        )
-        syncStatus is SyncStatus.Synced -> QuadPill(
-            SuccessGreenContainer, SuccessGreen, Icons.Default.CloudDone, syncStatus.timestampLabel
-        )
-        else -> QuadPill(
-            SlateSurfaceVariant, SlateTextSecondary, Icons.Default.CloudDone, "Siap"
+        else -> SyncIconSpec(
+            bg = SlateSurfaceVariant,
+            fg = SlateTextSecondary,
+            icon = Icons.Default.CloudDone,
+            description = "Cloud Siap"
         )
     }
 
     val animatedBg by animateColorAsState(
-        targetValue = pillState.bg,
+        targetValue = iconSpec.bg,
         animationSpec = tween(250),
         label = "sync_pill_bg"
     )
     val animatedFg by animateColorAsState(
-        targetValue = pillState.fg,
+        targetValue = iconSpec.fg,
         animationSpec = tween(250),
         label = "sync_pill_fg"
     )
     val isSyncingNow = isCloudConnected && syncStatus is SyncStatus.Syncing
 
-    Surface(
+    IconButton(
         onClick = onClick,
-        color = animatedBg,
-        border = BorderStroke(1.dp, if (!isCloudConnected) SlateBorder else animatedFg.copy(alpha = 0.22f)),
-        shape = RoundedCornerShape(20.dp),
         modifier = modifier
-            .padding(end = 6.dp)
-            .animateContentSize(animationSpec = tween(220))
+            .size(48.dp)
             .testTag("sync_status_pill")
     ) {
-        AnimatedContent(
-            targetState = Triple(isCloudConnected, isSyncingNow, pillState.label),
-            transitionSpec = {
-                fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
-            },
-            label = "sync_pill_label_transition"
-        ) { (connected, syncing, label) ->
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = if (label.isBlank()) 8.dp else 10.dp,
-                    vertical = 6.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+        Surface(
+            color = animatedBg,
+            border = BorderStroke(1.dp, if (!isCloudConnected) SlateBorder else animatedFg.copy(alpha = 0.25f)),
+            shape = CircleShape
+        ) {
+            Box(
+                modifier = Modifier.padding(8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                if (syncing) {
+                if (isSyncingNow) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                         color = animatedFg
                     )
                 } else {
                     Icon(
-                        pillState.icon,
-                        contentDescription = if (connected) "Cloud Terhubung" else "Cloud Belum Terhubung",
+                        imageVector = iconSpec.icon,
+                        contentDescription = iconSpec.description,
                         tint = animatedFg,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                if (label.isNotBlank()) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = animatedFg,
-                        maxLines = 1
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1221,11 +1203,11 @@ fun SyncStatusPill(
     }
 }
 
-private data class QuadPill(
+private data class SyncIconSpec(
     val bg: Color,
     val fg: Color,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val label: String
+    val description: String
 )
 
 @Composable

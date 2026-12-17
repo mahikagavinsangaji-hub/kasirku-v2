@@ -371,7 +371,7 @@ fun LayananScreen(viewModel: KasirViewModel) {
                                 color = SlateTextPrimary
                             )
                             Text(
-                                text = if (taxEnabled) "Aktif (${taxPercentText.ifBlank { "0" }}%)" else "Nonaktif",
+                                text = if (taxEnabled) "Aktif (${Formatters.percent(parsedTaxPercent)})" else "Nonaktif",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (taxEnabled) SuccessGreen else SlateTextMuted
                             )
@@ -464,7 +464,7 @@ fun LayananScreen(viewModel: KasirViewModel) {
                 PreviewReceiptRow("Contoh Subtotal Belanja", Formatters.rupiah(sampleSubtotal))
                 if (sampleAdj.serviceFee > 0L) {
                     val svcLabel = if (serviceType == "PERCENT") {
-                        "${sampleAdj.serviceLabel} ($parsedServiceValue%)"
+                        "${sampleAdj.serviceLabel} (${Formatters.number(parsedServiceValue)}%)"
                     } else {
                         sampleAdj.serviceLabel
                     }
@@ -473,12 +473,7 @@ fun LayananScreen(viewModel: KasirViewModel) {
                     PreviewReceiptRow(sampleAdj.serviceLabel, "Rp 0 (Tidak aktif)")
                 }
                 if (sampleAdj.taxAmount > 0L) {
-                    val taxFmt = if (sampleAdj.taxPercent % 1.0 == 0.0) {
-                        "${sampleAdj.taxPercent.toInt()}%"
-                    } else {
-                        "${sampleAdj.taxPercent}%"
-                    }
-                    PreviewReceiptRow("${sampleAdj.taxLabel} ($taxFmt)", "+${Formatters.rupiah(sampleAdj.taxAmount)}")
+                    PreviewReceiptRow("${sampleAdj.taxLabel} (${Formatters.percent(sampleAdj.taxPercent)})", "+${Formatters.rupiah(sampleAdj.taxAmount)}")
                 } else {
                     PreviewReceiptRow(sampleAdj.taxLabel, "Rp 0 (Tidak aktif)")
                 }

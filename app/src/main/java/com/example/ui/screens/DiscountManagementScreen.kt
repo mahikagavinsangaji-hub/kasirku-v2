@@ -155,7 +155,7 @@ fun DiscountManagementScreen(viewModel: KasirViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "$activeCount",
+                            text = Formatters.number(activeCount),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = PrimaryBlue
@@ -333,7 +333,7 @@ private fun DiscountProductCard(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 val badgeLabel = if (discount.discountType == ProductDiscount.TYPE_PERCENT) {
-                                    "-${discount.discountValue}%"
+                                    "-${Formatters.number(discount.discountValue)}%"
                                 } else {
                                     "-${Formatters.rupiah(discount.discountValue)}"
                                 }

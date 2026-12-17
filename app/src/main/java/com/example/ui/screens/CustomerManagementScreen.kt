@@ -220,7 +220,7 @@ fun CustomerManagementScreen(viewModel: KasirViewModel) {
                                 modifier = Modifier.testTag("customer_select_all_checkbox")
                             )
                             Text(
-                                text = "Pilih Semua (${filteredCustomers.size})",
+                                text = "Pilih Semua (${Formatters.number(filteredCustomers.size)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = SlateTextPrimary
                             )
@@ -236,11 +236,11 @@ fun CustomerManagementScreen(viewModel: KasirViewModel) {
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Hapus (${selectedIds.size})")
+                                Text("Hapus (${Formatters.number(selectedIds.size)})")
                             }
                         } else {
                             Text(
-                                text = "${customers.size} Pelanggan",
+                                text = "${Formatters.number(customers.size)} Pelanggan",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = PrimaryBlue,
                                 fontWeight = FontWeight.SemiBold
@@ -375,7 +375,7 @@ fun CustomerManagementScreen(viewModel: KasirViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${customer.totalTransaksi} Transaksi • Belanja ${Formatters.rupiah(customer.totalBelanja)}",
+                                        text = "${Formatters.number(customer.totalTransaksi)} Transaksi • Belanja ${Formatters.rupiah(customer.totalBelanja)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = SuccessGreen
                                     )
@@ -410,7 +410,7 @@ fun CustomerManagementScreen(viewModel: KasirViewModel) {
                                     }
                                     Surface(color = WarningAmberContainer, shape = RoundedCornerShape(6.dp)) {
                                         Text(
-                                            text = "${customer.loyaltyPoints} Poin",
+                                            text = "${Formatters.number(customer.loyaltyPoints)} Poin",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = WarningAmber,
@@ -489,8 +489,8 @@ fun CustomerManagementScreen(viewModel: KasirViewModel) {
     if (showBulkDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            title = { Text("Hapus ${selectedIds.size} Pelanggan?") },
-            text = { Text("Data ${selectedIds.size} pelanggan yang dipilih akan dihapus permanen dan disinkronkan ke server cloud.") },
+            title = { Text("Hapus ${Formatters.number(selectedIds.size)} Pelanggan?") },
+            text = { Text("Data ${Formatters.number(selectedIds.size)} pelanggan yang dipilih akan dihapus permanen dan disinkronkan ke server cloud.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -708,7 +708,7 @@ fun CustomerTransactionsReportContent(viewModel: KasirViewModel) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Pelanggan Aktif", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
-                            Text("${grouped.size} Profil", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                            Text("${Formatters.number(grouped.size)} Profil", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
                         }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Total Belanja", style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
@@ -740,7 +740,7 @@ fun CustomerTransactionsReportContent(viewModel: KasirViewModel) {
             item {
                 val totalTrxAll = remember(grouped) { grouped.sumOf { it.transactions.size } }
                 EconomicTableCard(
-                    title = "Tabel Transaksi Pelanggan (${grouped.size} Profil)",
+                    title = "Tabel Transaksi Pelanggan (${Formatters.number(grouped.size)} Profil)",
                     subtitle = "Ketuk baris pelanggan untuk rincian transaksi (Rp)",
                     scrollableHorizontally = true,
                     minScrollTableWidth = 600.dp
@@ -768,7 +768,7 @@ fun CustomerTransactionsReportContent(viewModel: KasirViewModel) {
                                         Text(grp.phone, style = MaterialTheme.typography.labelSmall, color = SlateTextSecondary)
                                     }
                                 }
-                                EconomicNumericCell("${grp.transactions.size}", Modifier.weight(0.10f))
+                                EconomicNumericCell(Formatters.number(grp.transactions.size), Modifier.weight(0.10f))
                                 EconomicNumericCell(Formatters.number(avgSpend), Modifier.weight(0.19f), SlateTextSecondary)
                                 EconomicNumericCell(Formatters.number(grp.totalBelanja), Modifier.weight(0.21f), SuccessGreen, FontWeight.Bold)
                                 EconomicNumericCell(
@@ -818,7 +818,7 @@ fun CustomerTransactionsReportContent(viewModel: KasirViewModel) {
                         }
                         EconomicTableFooterRow {
                             Text("TOTAL", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(0.32f))
-                            EconomicNumericCell("$totalTrxAll", Modifier.weight(0.10f), PrimaryBlue, FontWeight.Bold)
+                            EconomicNumericCell(Formatters.number(totalTrxAll), Modifier.weight(0.10f), PrimaryBlue, FontWeight.Bold)
                             EconomicNumericCell("-", Modifier.weight(0.19f), SlateTextMuted)
                             EconomicNumericCell(Formatters.number(totalOmzetPelanggan), Modifier.weight(0.21f), SuccessGreen, FontWeight.Bold)
                             EconomicNumericCell(Formatters.number(totalPiutangPelanggan), Modifier.weight(0.18f), if (totalPiutangPelanggan > 0L) DangerRed else SlateTextMuted, FontWeight.Bold)

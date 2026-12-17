@@ -994,6 +994,21 @@ class ExampleUnitTest {
         assertEquals(secretToken, com.example.util.SecureTokenCipher.decrypt(encrypted))
         assertEquals("", com.example.util.SecureTokenCipher.decrypt(""))
     }
+
+    @Test
+    fun thousandSeparatorVisualTransformationFormatsUangDiterimaProperly() {
+        val vt = com.example.ui.components.IndonesianNumberVisualTransformation
+        val sample100k = vt.filter(androidx.compose.ui.text.AnnotatedString("100000"))
+        assertEquals("100.000", sample100k.text.text)
+        assertEquals(7, sample100k.offsetMapping.originalToTransformed(6))
+        assertEquals(6, sample100k.offsetMapping.transformedToOriginal(7))
+
+        val sampleMillion = vt.filter(androidx.compose.ui.text.AnnotatedString("1250000"))
+        assertEquals("1.250.000", sampleMillion.text.text)
+
+        val sampleEmpty = vt.filter(androidx.compose.ui.text.AnnotatedString(""))
+        assertEquals("", sampleEmpty.text.text)
+    }
 }
 
 

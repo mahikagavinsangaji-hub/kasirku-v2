@@ -1148,6 +1148,9 @@ object PrivateApiClient {
             }
             total += chunk.size
             idx = end
+            if (idx < rows.size) {
+                kotlinx.coroutines.delay(com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchPacingMs())
+            }
         }
         return total
     }
@@ -1180,6 +1183,9 @@ object PrivateApiClient {
                 ).post(payloadJson.toRequestBody(jsonMediaType)).build()
             }
             idx = end
+            if (idx < cleanIds.size) {
+                kotlinx.coroutines.delay(com.example.sync.WeakNetworkSyncStabilizer.recommendedBatchPacingMs())
+            }
         }
     }
 

@@ -80,7 +80,7 @@ class PosViewModel(
         if (idx >= 0) {
             val item = current[idx]
             if (!product.isUnlimitedStock && item.qty >= product.stok) {
-                coordinator.emitMessage("Stok ${product.namaProduk} hanya tersisa ${product.stok}.")
+                coordinator.emitMessage("Stok ${product.namaProduk} hanya tersisa ${Formatters.number(product.stok)}.")
                 return
             }
             current[idx] = item.copy(
@@ -116,7 +116,7 @@ class PosViewModel(
             val isUnlimited = product?.isUnlimitedStock == true
             val maxStock = if (isUnlimited) Int.MAX_VALUE else (product?.stok ?: Int.MAX_VALUE)
             if (!isUnlimited && item.qty >= maxStock) {
-                coordinator.emitMessage("Stok maksimal tercapai ($maxStock).")
+                coordinator.emitMessage("Stok maksimal tercapai (${Formatters.number(maxStock)}).")
                 return
             }
             current[idx] = item.copy(qty = item.qty + 1)
@@ -311,7 +311,7 @@ class PosViewModel(
                 input.singlePaymentMethod.ifBlank { "Tunai" }
             } else {
                 val distinctMethods = calc.splitPaymentParts.map { it.method }.distinct()
-                if (distinctMethods.size == 1) distinctMethods.first() else "Split (${calc.allocations.size} Org)"
+                if (distinctMethods.size == 1) distinctMethods.first() else "Split (${Formatters.number(calc.allocations.size)} Org)"
             }
             val totalDiscount = (calc.productDiscountTotal + calc.orderDiscount).coerceAtLeast(0L)
 
@@ -377,7 +377,7 @@ class PosViewModel(
                 coordinator.logActivity(
                     category = "Transaksi",
                     actionTitle = "Bayar Terpisah (1 Struk)",
-                    description = "${calc.allocations.size} pemesan (${calc.paymentMode.label}) • Total ${Formatters.rupiah(trx.totalHarga)}"
+                    description = "${Formatters.number(calc.allocations.size)} pemesan (${calc.paymentMode.label}) • Total ${Formatters.rupiah(trx.totalHarga)}"
                 )
                 onSuccess(trx)
             }.onFailure {
@@ -435,7 +435,7 @@ class PosViewModel(
                 waktu = Formatters.currentTime(),
                 kasir = cashierName,
                 metodePesanan = "Bayar Terpisah (1 Struk)",
-                metodeBayar = "Split (${cleanSplits.size} Org)",
+                metodeBayar = "Split (${Formatters.number(cleanSplits.size)} Org)",
                 totalHarga = total,
                 bayar = totalPaid,
                 kembalian = totalChange,
@@ -460,7 +460,7 @@ class PosViewModel(
                 coordinator.logActivity(
                     category = "Transaksi",
                     actionTitle = "Bayar Terpisah (1 Struk)",
-                    description = "${cleanSplits.size} orang • Total ${Formatters.rupiah(trx.totalHarga)}"
+                    description = "${Formatters.number(cleanSplits.size)} orang • Total ${Formatters.rupiah(trx.totalHarga)}"
                 )
                 onSuccess(trx)
             }.onFailure {
@@ -569,7 +569,7 @@ class PosViewModel(
                 res.onSuccess {
                     clearCart()
                     _lastCompletedTransaction.value = mergedTrx
-                    coordinator.logActivity("Pesanan", "Gabung Pesanan", "Gabung ${selectedOrders.size} pesanan • Total ${Formatters.rupiah(total)}")
+                    coordinator.logActivity("Pesanan", "Gabung Pesanan", "Gabung ${Formatters.number(selectedOrders.size)} pesanan • Total ${Formatters.rupiah(total)}")
                     onSuccess(mergedTrx)
                 }.onFailure {
                     coordinator.emitMessage("Gagal menyimpan: ${PrivateApiClient.extractReadableError(it)}")
@@ -655,7 +655,7 @@ class PosViewModel(
                         cleanSplits = validated.getOrThrow()
                         val totalPaid = cleanSplits.sumOf { it.paid }
                         val totalChange = cleanSplits.sumOf { it.change }
-                        Quad("Selesai", totalPaid, totalChange, "Split (${cleanSplits.size} Org)")
+                        Quad("Selesai", totalPaid, totalChange, "Split (${Formatters.number(cleanSplits.size)} Org)")
                     } else {
                         val paid = if (paymentMethod == "Non-Tunai" && paidAmount < total) total else paidAmount
                         if (paid < total) {
@@ -767,7 +767,7 @@ class PosViewModel(
             res.onSuccess {
                 clearCart()
                 _lastCompletedTransaction.value = trx
-                val ptsNote = if (pointsEarned > 0) " • +$pointsEarned poin" else ""
+                val ptsNote = if (pointsEarned > 0) " • +${Formatters.number(pointsEarned)} poin" else ""
                 coordinator.logActivity(
                     category = if (status == "Selesai") "Transaksi" else "Pesanan",
                     actionTitle = "$metodeLabel ($status)",
@@ -809,12 +809,12 @@ class PosViewModel(
         }
         scope.launch {
             coordinator._isBusy.value = true
-            coordinator._busyMessage.value = "Menghapus ${transactionIds.size} pesanan..."
+            coordinator._busyMessage.value = "Menghapus ${Formatters.number(transactionIds.size)} pesanan..."
             val res = repository.deleteTransactionsBatch(transactionIds)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Pesanan", "Hapus Pesanan", "Menghapus ${transactionIds.size} pesanan")
-                coordinator.emitMessage("${transactionIds.size} pesanan berhasil dihapus!")
+                coordinator.logActivity("Pesanan", "Hapus Pesanan", "Menghapus ${Formatters.number(transactionIds.size)} pesanan")
+                coordinator.emitMessage("${Formatters.number(transactionIds.size)} pesanan berhasil dihapus!")
                 onDone()
             }.onFailure { err ->
                 coordinator.emitMessage("Gagal menghapus pesanan: ${PrivateApiClient.extractReadableError(err)}")
@@ -845,7 +845,7 @@ class PosViewModel(
                 val totalChange = cleanSplits.sumOf { it.change }
                 val totalPaid = priorDp + addPaid
                 order.copy(
-                    metodeBayar = "Split (${cleanSplits.size} Org)",
+                    metodeBayar = "Split (${Formatters.number(cleanSplits.size)} Org)",
                     bayar = totalPaid,
                     kembalian = totalChange,
                     status = "Selesai",
@@ -947,8 +947,8 @@ class PosViewModel(
             val res = repository.updateTransactionsBatch(oldUpdated + merged)
             coordinator._isBusy.value = false
             res.onSuccess {
-                coordinator.logActivity("Pesanan", "Gabung Pesanan", "Menggabungkan ${selected.size} pesanan • Total ${Formatters.rupiah(total)}")
-                coordinator.emitMessage("${selected.size} pesanan berhasil digabungkan!")
+                coordinator.logActivity("Pesanan", "Gabung Pesanan", "Menggabungkan ${Formatters.number(selected.size)} pesanan • Total ${Formatters.rupiah(total)}")
+                coordinator.emitMessage("${Formatters.number(selected.size)} pesanan berhasil digabungkan!")
             }.onFailure {
                 coordinator.emitMessage("Gagal menggabungkan pesanan: ${PrivateApiClient.extractReadableError(it)}")
             }
@@ -987,9 +987,9 @@ class PosViewModel(
                 coordinator.logActivity(
                     category = "Retur",
                     actionTitle = "Retur ${record.modeEnum().shortLabel}",
-                    description = "${record.id} (${record.transactionId.takeLast(6)}) • Nilai ${Formatters.rupiah(record.totalReturnValue)} • Stok pulih ${record.stockRestoredCount} unit"
+                    description = "${record.id} (${record.transactionId.takeLast(6)}) • Nilai ${Formatters.rupiah(record.totalReturnValue)} • Stok pulih ${Formatters.number(record.stockRestoredCount)} unit"
                 )
-                coordinator.emitMessage("Retur ${record.id} berhasil diproses (${record.stockRestoredCount} unit stok dipulihkan)!")
+                coordinator.emitMessage("Retur ${record.id} berhasil diproses (${Formatters.number(record.stockRestoredCount)} unit stok dipulihkan)!")
                 onSuccess(record)
             }.onFailure { err ->
                 coordinator.emitMessage(err.message ?: "Gagal memproses retur penjualan.")
@@ -1030,7 +1030,7 @@ class PosViewModel(
         }
         scope.launch {
             coordinator._isBusy.value = true
-            coordinator._busyMessage.value = "Mencetak ${products.size} sticker label thermal..."
+            coordinator._busyMessage.value = "Mencetak ${Formatters.number(products.size)} sticker label thermal..."
             val res = EscPosPrinterManager.printBarcodeLabels(context, products, isQrCode, coordinator.storeSettings.value)
             coordinator._isBusy.value = false
             res.onSuccess {
