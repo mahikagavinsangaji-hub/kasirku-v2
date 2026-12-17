@@ -383,25 +383,6 @@ class RollViewModel(
         }
     }
 
-    fun logoutRollServer() {
-        scope.launch {
-            rollClient.ensureInitialized()
-            if (rollClient.state.value.outbox.isNotEmpty() && networkMonitor.isCurrentlyOnline()) {
-                withTimeoutOrNull(4_000L) {
-                    runCatching { rollClient.flushOutbox() }
-                }
-            }
-            val unsentOutbox = rollClient.state.value.outbox.size
-            rollClient.logout()
-            resetModalStatesOnLogout()
-            if (unsentOutbox > 0) {
-                coordinator.emitMessage("Akun Roll Server keluar. Peringatan: ${Formatters.number(unsentOutbox)} transaksi rol offline belum sempat terkirim.")
-            } else {
-                coordinator.emitMessage("Akun toko Roll Server keluar. Data kasir lokal tetap aman.")
-            }
-        }
-    }
-
     suspend fun tryConsumeRollBeforeCompletion(
         trxId: String,
         note: String
@@ -461,8 +442,8 @@ class RollViewModel(
         if (!networkMonitor.isCurrentlyOnline()) return
         val cleanEmail = email.trim().lowercase()
         val cleanCashier = cashierCode.trim()
-        val canSyncEmail = cleanEmail.isNotBlank() && password.length >= 6
         val canSyncCashier = !isOwner && cleanCashier.isNotBlank()
+        val canSyncEmail = !canSyncCashier && cleanEmail.isNotBlank() && password.length >= 6
         if (!canSyncEmail && !canSyncCashier) return
 
         val resolvedStore = storeNameHint.trim().ifBlank {
@@ -473,7 +454,7 @@ class RollViewModel(
             rollClient.syncWithKasirKuLogin(
                 email = if (canSyncEmail) cleanEmail else "",
                 password = if (canSyncEmail || canSyncCashier) password else "",
-                cashierCode = if (!canSyncEmail && canSyncCashier) cleanCashier else "",
+                cashierCode = if (canSyncCashier) cleanCashier else "",
                 username = username.trim(),
                 storeName = resolvedStore,
                 ownerPhone = resolvedPhone,

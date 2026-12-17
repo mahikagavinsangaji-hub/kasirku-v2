@@ -467,7 +467,6 @@ fun OwnerMainScreen(
                                         isSyncing = rollSyncLoading,
                                         onSyncClick = { viewModel.syncRollBalance(force = true) },
                                         onOpenAuthModal = { initialTab -> viewModel.openRollAuthModal(initialTab) },
-                                        onLogoutRoll = { viewModel.logoutRollServer() },
                                         onContactCustomerService = { viewModel.openCustomerServiceWhatsapp(context) },
                                         onNotify = { msg -> viewModel.emitMessage(msg) }
                                     )

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
@@ -45,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -250,7 +248,6 @@ fun TopBarRollBalanceChip(
     isSyncing: Boolean,
     onSyncClick: () -> Unit,
     onOpenAuthModal: (initialTab: Int) -> Unit,
-    onLogoutRoll: () -> Unit,
     onContactCustomerService: () -> Unit = {},
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -697,26 +694,6 @@ fun TopBarRollBalanceChip(
                         }
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.roll_action_sync_balance), fontWeight = FontWeight.SemiBold)
-                    }
-
-                    TextButton(
-                        onClick = {
-                            menuExpanded = false
-                            onLogoutRoll()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("roll_logout_store_button")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = null,
-                            tint = DangerRed,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.roll_action_logout), color = DangerRed, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
                     if (!rollState.authRequiredReason.isNullOrBlank()) {

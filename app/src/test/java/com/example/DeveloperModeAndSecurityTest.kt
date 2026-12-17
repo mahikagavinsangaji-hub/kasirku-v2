@@ -144,7 +144,6 @@ class DeveloperModeAndSecurityTest {
                             isSyncing = false,
                             onSyncClick = {},
                             onOpenAuthModal = {},
-                            onLogoutRoll = {},
                             onContactCustomerService = {},
                             onNotify = {}
                         )
@@ -204,6 +203,8 @@ class DeveloperModeAndSecurityTest {
         composeRule.onNodeWithText("50").assertIsDisplayed()
         composeRule.onNodeWithText("Rol Cadangan").assertIsDisplayed()
         composeRule.onNodeWithText("30").assertIsDisplayed()
+        composeRule.onNodeWithTag("roll_logout_store_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Keluar / Logout").assertDoesNotExist()
     }
 
     @Test

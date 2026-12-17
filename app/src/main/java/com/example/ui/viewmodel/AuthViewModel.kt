@@ -1561,6 +1561,21 @@ class AuthViewModel(
             val newToken = "KASIR-" + (100000..999999).random()
             val updated = target.copy(tokenKasir = newToken)
             repository.upsertUser(updated).onSuccess {
+                if (networkMonitor.isCurrentlyOnline()) {
+                    val rollPass = if (!PasswordHasher.isHashed(target.password)) target.password else ""
+                    withTimeoutOrNull(12_000L) {
+                        rollViewModel.rollClient.registerCashierAccount(
+                            cashierName = target.nama,
+                            username = target.username,
+                            password = rollPass,
+                            cashierCode = newToken,
+                            storeName = coordinator.storeSettings.value.namaWarung.ifBlank { target.nama },
+                            ownerPhone = PhoneNormalizer.normalize628(coordinator.storeSettings.value.noTelepon)
+                                .ifBlank { "628000000000" },
+                            email = target.email
+                        )
+                    }
+                }
                 coordinator.emitMessage("Token kasir berhasil direset.")
                 onTokenReset(newToken)
             }

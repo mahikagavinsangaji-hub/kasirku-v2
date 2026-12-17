@@ -181,7 +181,6 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
         rollViewModel.registerRollStore(storeName, whatsapp, email, password)
     fun syncRollBalance(force: Boolean = true, fromInsufficientDialog: Boolean = false) =
         rollViewModel.syncRollBalance(force, fromInsufficientDialog)
-    fun logoutRollServer() = rollViewModel.logoutRollServer()
 
     // --- Auth, Server, Profile, Developer Mode & Security Delegations ---
 
