@@ -7,6 +7,9 @@
  * 1. Isi kredensial database MySQL/MariaDB dari cPanel / panel hosting Anda.
  * 2. Isi 'cs_whatsapp' dengan nomor WhatsApp Customer Service resmi toko/layanan Anda (format 628...).
  * 3. Ganti 'jwt_secret' dengan string acak panjang yang unik sebelum online.
+ * 4. DISARANKAN: simpan kredensial produksi di file terpisah `api/config.local.php`
+ *    (mengembalikan array PHP yang sama) agar saat upload ulang file `config.php`
+ *    kredensial hosting Anda tidak pernah tertimpa.
  */
 
 declare(strict_types=1);
@@ -18,6 +21,7 @@ return [
     // Konfigurasi Database MySQL / MariaDB
     'db_host' => 'localhost',
     'db_port' => 3306,
+    'db_socket' => '', // Opsional: isi hanya jika hosting mewajibkan path unix socket khusus
     'db_name' => 'ISI_NAMA_DATABASE_ANDA',
     'db_user' => 'ISI_USER_DATABASE_ANDA',
     'db_pass' => 'ISI_PASSWORD_DATABASE_ANDA',
@@ -63,4 +67,24 @@ return [
     'rate_limit_retention_seconds' => 3600,  // Hapus bucket rate-limit nonaktif > 1 jam
     'otp_cleanup_grace_seconds' => 3600,     // Hapus OTP kedaluwarsa > 1 jam setelah habis masa berlaku
     'otp_used_retention_seconds' => 86400,   // Hapus OTP yang sudah dipakai > 24 jam
+
+    // Opsional: Mode pemeliharaan saat update file hosting (atau cukup buat file kosong `api/maintenance.flag`)
+    'maintenance_mode' => false,
+    'maintenance_retry_after_seconds' => 30,
+    'maintenance_message' => '',
+
+    // Opsional: informasi versi aplikasi Android (tidak memblokir APK lama di Play Store)
+    'min_app_version_code' => 0,
+    'latest_app_version_code' => 0,
+
+    // Opsional: daftar origin web yang diizinkan mengakses endpoint terautentikasi (aplikasi Android tidak butuh CORS)
+    'allowed_origins' => [],
+
+    // Opsional: sesuaikan batas rate-limit untuk lonjakan pendaftaran massal / event
+    // 'rate_limits' => [
+    //     'auth_otp' => ['max' => 120, 'window' => 120],
+    //     'auth_login' => ['max' => 180, 'window' => 60],
+    //     'email_send_otp' => ['max' => 6, 'window' => 600],
+    //     'email_verify_otp' => ['max' => 10, 'window' => 600],
+    // ],
 ];

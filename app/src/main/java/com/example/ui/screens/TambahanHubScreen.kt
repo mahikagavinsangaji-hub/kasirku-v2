@@ -25,11 +25,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Loyalty
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RoomService
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -86,6 +90,10 @@ import com.example.util.Formatters
 
 enum class TambahanSubPage(val title: String) {
     MENU("Tambahan"),
+    ATUR_MENU_WEB("Atur Produk Menu Web"),
+    PREVIEW_MENU_WEB("Preview Menu Web"),
+    PEMBAYARAN_QR("QR Code Pembayaran"),
+    QR_MEJA("QR Code Meja & Take Away"),
     RETUR_PENJUALAN("Retur & Penyesuaian Nota"),
     LOYALTY_VOUCHER("Poin, Voucher & Member"),
     LAYANAN("Layanan"),
@@ -126,6 +134,30 @@ fun TambahanHubScreen(
     if (currentSubPage == TambahanSubPage.MENU) {
         val options = remember {
             listOf(
+                TambahanMenuOption(
+                    subPage = TambahanSubPage.ATUR_MENU_WEB,
+                    title = "Atur Produk Menu Web",
+                    subtitle = "Pilih produk, harga tampil, deskripsi, badge unggulan & tema untuk web pelanggan.",
+                    icon = Icons.Default.Storefront
+                ),
+                TambahanMenuOption(
+                    subPage = TambahanSubPage.PREVIEW_MENU_WEB,
+                    title = "Preview Menu Web",
+                    subtitle = "Lihat pratinjau tampilan web pelanggan yang simpel, berkelas & modern.",
+                    icon = Icons.Default.Visibility
+                ),
+                TambahanMenuOption(
+                    subPage = TambahanSubPage.PEMBAYARAN_QR,
+                    title = "QR Code Pembayaran (QRIS & Bank)",
+                    subtitle = "Upload/ganti gambar QRIS aktif, atur tampil/sembunyi di checkout & kelola rekening bank.",
+                    icon = Icons.Default.Payments
+                ),
+                TambahanMenuOption(
+                    subPage = TambahanSubPage.QR_MEJA,
+                    title = "QR Code Meja & Take Away",
+                    subtitle = "Kelola, unduh PNG, dan cetak kartu QR Meja 1, Meja 2, dst. serta Take Away.",
+                    icon = Icons.Default.TableRestaurant
+                ),
                 TambahanMenuOption(
                     subPage = TambahanSubPage.RETUR_PENJUALAN,
                     title = "Retur Penjualan & Penyesuaian Nota",
@@ -281,6 +313,16 @@ fun TambahanHubScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (currentSubPage) {
                     TambahanSubPage.MENU -> Unit
+                    TambahanSubPage.ATUR_MENU_WEB -> WebMenuManagerScreen(
+                        viewModel = viewModel,
+                        onOpenPreview = { navigateTo(TambahanSubPage.PREVIEW_MENU_WEB) }
+                    )
+                    TambahanSubPage.PREVIEW_MENU_WEB -> WebMenuPreviewScreen(
+                        viewModel = viewModel,
+                        onEditProducts = { navigateTo(TambahanSubPage.ATUR_MENU_WEB) }
+                    )
+                    TambahanSubPage.PEMBAYARAN_QR -> PaymentQrSettingsScreen(viewModel = viewModel)
+                    TambahanSubPage.QR_MEJA -> TableQrManagerScreen(viewModel = viewModel)
                     TambahanSubPage.RETUR_PENJUALAN -> SalesReturnScreen(viewModel = viewModel)
                     TambahanSubPage.LOYALTY_VOUCHER -> LoyaltyManagementScreen(viewModel = viewModel)
                     TambahanSubPage.LAYANAN -> LayananScreen(viewModel = viewModel)

@@ -6,52 +6,17 @@
 
 declare(strict_types=1);
 
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Client-Key, X-Cashier-Email, X-Device-Phone, X-Device-Label');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store');
 
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
-    http_response_code(204);
-    exit;
-}
-
-require_once __DIR__ . '/helpers.php';
-require_once __DIR__ . '/rate_limit_and_pagination.php';
-require_once __DIR__ . '/sync_routes.php';
-require_once __DIR__ . '/auth_routes.php';
-
-$configPath = __DIR__ . '/config.php';
-if (!file_exists($configPath)) {
-    kasirku_error('File api/config.php belum ditemukan di server.', 500, 'CONFIG_MISSING');
-}
-$config = require $configPath;
-
-try {
-    $dsn = sprintf(
-        'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-        $config['db_host'] ?? 'localhost',
-        (int)($config['db_port'] ?? 3306),
-        $config['db_name'] ?? '',
-        $config['db_charset'] ?? 'utf8mb4'
-    );
-    $pdo = new PDO($dsn, (string)($config['db_user'] ?? ''), (string)($config['db_pass'] ?? ''), [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
-} catch (Throwable $e) {
-    kasirku_error('Koneksi database MySQL gagal. Periksa pengaturan di api/config.php.', 500, 'DB_CONNECTION_FAILED');
-}
-
-// Normalisasi path route agar selalu berbentuk '/health', '/auth/login', '/sync/products', dll.
+// Normalisasi path route lebih awal agar header CORS hanya diberikan pada endpoint publik atau origin yang diizinkan
 $route = '';
 if (isset($_GET['route'])) {
     $route = '/' . trim((string)$_GET['route'], '/');
 } else {
     $uriPath = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
-    $pos = strpos($uriPath, '/api/');
-    if ($pos !== false) {
-        $route = '/' . trim(substr($uriPath, $pos + 5), '/');
+    if (preg_match('#/(?:api|api_v1|api_v2|v1|v2)(?:/(.*))?$#', $uriPath, $rm)) {
+        $route = '/' . trim((string)($rm[1] ?? ''), '/');
     } else {
         $route = '/';
     }
@@ -61,6 +26,92 @@ if ($route === '') {
 }
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$isPublicHealthRoute = in_array($route, ['/', '/health', '/support', '/config'], true);
+
+require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/rate_limit_and_pagination.php';
+require_once __DIR__ . '/sync_routes.php';
+require_once __DIR__ . '/auth_routes.php';
+
+try {
+    $config = kasirku_load_config(__DIR__);
+} catch (RuntimeException $e) {
+    $rawMsg = $e->getMessage();
+    $code = str_starts_with($rawMsg, 'CONFIG_MISSING:') ? 'CONFIG_MISSING' : 'CONFIG_INVALID';
+    $cleanMsg = trim((string)preg_replace('/^[A-Z_]+:\s*/', '', $rawMsg));
+    kasirku_error($cleanMsg !== '' ? $cleanMsg : 'Konfigurasi server tidak valid.', 500, $code);
+}
+
+$requestOrigin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+$allowedOrigins = $config['allowed_origins'] ?? [];
+if ($requestOrigin !== '' && is_array($allowedOrigins) && in_array($requestOrigin, $allowedOrigins, true)) {
+    header('Access-Control-Allow-Origin: ' . $requestOrigin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Client-Key, X-Cashier-Email, X-Device-Phone, X-Device-Label');
+} elseif ($isPublicHealthRoute) {
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, OPTIONS');
+}
+
+if ($method === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+if (kasirku_is_placeholder_value((string)($config['jwt_secret'] ?? ''))) {
+    error_log('[kasirku][security] jwt_secret di api/config.php masih kosong atau placeholder.');
+}
+
+// --- 0. Mode Pemeliharaan Aman (Zero-Downtime Update Hosting) ---
+// Aktif jika ada file `maintenance.flag` di folder induk (global untuk v1 & v2),
+// di dalam folder versi ini saja (mis. `v2/maintenance.flag`), atau `maintenance_mode => true` di config.
+// Endpoint /health tetap dapat diakses admin untuk verifikasi pasca-upload sebelum membuka trafik kembali.
+$globalMaintenanceFlagPath = dirname(__DIR__) . '/maintenance.flag';
+$localMaintenanceFlagPath = __DIR__ . '/maintenance.flag';
+$isMaintenanceMode = file_exists($globalMaintenanceFlagPath)
+    || file_exists($localMaintenanceFlagPath)
+    || !empty($config['maintenance_mode']);
+$activeSlot = basename(__DIR__);
+$maintenanceRetryAfter = max(10, min(3600, (int)($config['maintenance_retry_after_seconds'] ?? 30)));
+$defaultMaintMsg = 'Server sedang diperbarui sebentar. Transaksi kasir tetap aman disimpan di perangkat dan akan tersinkron otomatis.';
+$maintenanceMessage = trim((string)($config['maintenance_message'] ?? ''));
+if ($maintenanceMessage === '') {
+    $maintenanceMessage = $defaultMaintMsg;
+}
+
+if ($isMaintenanceMode && !$isPublicHealthRoute) {
+    header('Retry-After: ' . $maintenanceRetryAfter);
+    kasirku_error($maintenanceMessage, 503, 'MAINTENANCE_MODE', [
+        'maintenance_mode' => true,
+        'retry_after_sec' => $maintenanceRetryAfter,
+    ]);
+}
+
+try {
+    $pdo = kasirku_connect_pdo($config);
+} catch (RuntimeException $e) {
+    if ($isPublicHealthRoute && $isMaintenanceMode) {
+        kasirku_json_response([
+            'ok' => true,
+            'status' => 'maintenance',
+            'service' => 'kasirku-private-api',
+            'active_slot' => $activeSlot,
+            'maintenance_mode' => true,
+            'db_connected' => false,
+            'tables_ready' => false,
+            'message' => $maintenanceMessage,
+            'retry_after_sec' => $maintenanceRetryAfter,
+            'timestamp' => date(DATE_ATOM),
+        ]);
+    }
+    $cleanMsg = trim((string)preg_replace('/^[A-Z_]+:\s*/', '', $e->getMessage()));
+    kasirku_error(
+        $cleanMsg !== '' ? $cleanMsg : 'Koneksi database MySQL gagal. Periksa pengaturan di api/config.php.',
+        500,
+        'DB_CONNECTION_FAILED'
+    );
+}
 
 // Ekstrak store_id & uid dari JWT terverifikasi agar rate-limit pasca-login dikunci per store_id (bukan bentrok IP Wi-Fi/CGNAT)
 $rateStoreId = '';
@@ -81,12 +132,42 @@ kasirku_enforce_rate_limit($pdo, '/api' . $route, $rateUid, $rateStoreId, $confi
 kasirku_verify_client_key($config);
 
 // --- 1. Health & Customer Service Support ---
-if ($method === 'GET' && ($route === '/' || $route === '/health' || $route === '/support' || $route === '/config')) {
+if ($method === 'GET' && $isPublicHealthRoute) {
     $csWa = trim((string)($config['cs_whatsapp'] ?? ''));
+    $smtpHost = trim((string)($config['smtp_host'] ?? ''));
+    $smtpUser = trim((string)($config['smtp_user'] ?? ''));
+    $smtpPass = trim((string)($config['smtp_pass'] ?? ''));
+    $mailConfigured = ($smtpHost === '')
+        ? !kasirku_is_placeholder_value((string)($config['mail_from_email'] ?? ''))
+        : ($smtpUser !== '' && !kasirku_is_placeholder_value($smtpPass));
+    $jwtConfigured = !kasirku_is_placeholder_value((string)($config['jwt_secret'] ?? ''));
+
+    $tablesReady = false;
+    try {
+        $tStmt = $pdo->query(
+            "SELECT COUNT(DISTINCT table_name) FROM information_schema.tables
+             WHERE table_schema = DATABASE()
+               AND table_name IN ('users', 'auth_otps', 'store_settings', 'api_rate_limits')"
+        );
+        $tablesReady = ((int)$tStmt->fetchColumn()) === 4;
+    } catch (Throwable $ignore) {
+        $tablesReady = false;
+    }
+
     kasirku_json_response([
         'ok' => true,
-        'status' => 'healthy',
+        'status' => $isMaintenanceMode ? 'maintenance' : ($tablesReady ? 'healthy' : 'degraded'),
         'service' => 'kasirku-private-api',
+        'active_slot' => $activeSlot,
+        'api_version' => '2026.12',
+        'maintenance_mode' => $isMaintenanceMode,
+        'db_connected' => true,
+        'tables_ready' => $tablesReady,
+        'mail_configured' => $mailConfigured,
+        'jwt_configured' => $jwtConfigured,
+        'config_ready' => $tablesReady && $mailConfigured && $jwtConfigured,
+        'min_app_version_code' => max(0, (int)($config['min_app_version_code'] ?? 0)),
+        'latest_app_version_code' => max(0, (int)($config['latest_app_version_code'] ?? 0)),
         'cs_whatsapp' => $csWa,
         'customer_service_whatsapp' => $csWa,
         'roll_info_url' => (string)($config['roll_info_url'] ?? 'https://mahika.mitraweb.it/serverol/'),
@@ -209,13 +290,22 @@ if ($method === 'POST' && $route === '/storage/upload') {
 
     $folderRaw = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_POST['folder'] ?? 'kasir-images')) ?? 'kasir-images';
     $folder = $folderRaw !== '' ? $folderRaw : 'kasir-images';
-    $uploadDir = dirname(__DIR__) . '/uploads/' . $folder;
+    $uploadsRoot = dirname(__DIR__) . '/uploads';
+    if (!is_dir($uploadsRoot) && !mkdir($uploadsRoot, 0755, true) && !is_dir($uploadsRoot)) {
+        kasirku_error('Server gagal membuat folder penyimpanan gambar.', 500, 'UPLOAD_DIR_ERROR');
+    }
+    $uploadDir = $uploadsRoot . '/' . $folder;
     if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
         kasirku_error('Server gagal membuat folder penyimpanan gambar.', 500, 'UPLOAD_DIR_ERROR');
     }
+    $realRoot = realpath($uploadsRoot);
+    $realDir = realpath($uploadDir);
+    if ($realRoot === false || $realDir === false || !str_starts_with($realDir, $realRoot . DIRECTORY_SEPARATOR)) {
+        kasirku_error('Folder tujuan upload tidak valid.', 400, 'INVALID_UPLOAD_FOLDER');
+    }
 
     $safeFileName = 'img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(5)) . '.' . $extMap[$mime];
-    $destPath = $uploadDir . '/' . $safeFileName;
+    $destPath = $realDir . DIRECTORY_SEPARATOR . $safeFileName;
     if (!move_uploaded_file((string)$file['tmp_name'], $destPath)) {
         kasirku_error('Gagal memindahkan file upload ke direktori server.', 500, 'MOVE_UPLOAD_FAILED');
     }

@@ -162,7 +162,7 @@
       <div class="highlight">
         <strong>Ringkasan Privasi &amp; Layanan Kasir KU:</strong>
         <ul>
-          <li><strong>Kuota Penggunaan:</strong> Setiap akun mendapatkan alokasi 50 Rol utama dan 30 Rol cadangan secara gratis yang diperbarui setiap 3 bulan.</li>
+          <li><strong>Kuota Penggunaan:</strong> Setiap akun mendapatkan alokasi 20 Rol utama dan 10 Rol cadangan secara gratis yang diperbarui setiap 3 bulan.</li>
           <li><strong>Pemeliharaan Akun:</strong> Untuk menjaga efisiensi sistem, akun dengan status keanggotaan dasar yang tidak mengalami pembaruan atau peningkatan status akun selama 1 tahun berturut-turut akan dihapus secara otomatis.</li>
           <li><strong>Privasi Data:</strong> Informasi akun Anda hanya digunakan untuk sinkronisasi layanan dan tidak dibagikan kepada pihak ketiga. Anda dapat menghapus akun kapan saja melalui menu pengaturan atau halaman penghapusan akun resmi kami.</li>
         </ul>
@@ -189,19 +189,19 @@
             <td>Registrasi &amp; login akun, verifikasi kode OTP email, pengikatan keamanan perangkat kasir (1:1), dan tampilan profil pada struk belanja.</td>
           </tr>
           <tr>
-            <td><strong>Data Operasional Toko</strong></td>
-            <td>Katalog produk, stok barang, data pelanggan toko (nama/telepon/catatan piutang), transaksi penjualan, arus kas, retur, dan pengaturan toko.</td>
-            <td>Menjalankan fungsi kasir (POS), pencetakan struk, laporan keuangan, serta pencadangan &amp; sinkronisasi data antar perangkat milik toko yang sama.</td>
+            <td><strong>Data Operasional Toko &amp; Pesanan</strong></td>
+            <td>Katalog produk, varian, stok barang, data pelanggan/pesanan (nama, nomor WhatsApp, catatan pesanan, bukti pembayaran opsional bila diaktifkan toko), transaksi penjualan, reservasi, arus kas, retur, dan pengaturan toko.</td>
+            <td>Menjalankan fungsi kasir (POS), antrean pesanan, pencetakan struk, laporan keuangan, serta pencadangan &amp; sinkronisasi data antar perangkat milik toko yang sama.</td>
           </tr>
           <tr>
             <td><strong>Foto / Media Pilihan Pengguna</strong></td>
-            <td>Foto profil Owner dan logo toko yang dipilih secara sukarela melalui Android Photo Picker.</td>
-            <td>Menampilkan foto profil dan mencetak logo usaha pada struk transaksi. Aplikasi tidak mengakses galeri di luar media yang dipilih pengguna.</td>
+            <td>Foto profil Owner, logo toko, gambar QRIS toko, dan bukti pembayaran opsional yang dipilih secara sukarela melalui Android Photo Picker.</td>
+            <td>Menampilkan foto profil, mencetak logo usaha, serta mencatat pembayaran fisik toko. Bukti pembayaran disimpan di direktori privat server. Aplikasi tidak mengakses galeri di luar media yang dipilih pengguna.</td>
           </tr>
           <tr>
-            <td><strong>Diagnostik &amp; Keamanan</strong></td>
-            <td>Log aktivitas kasir, UUID referensi transaksi Rol, status integritas aplikasi (Firebase App Check).</td>
-            <td>Mencegah penyalahgunaan kuota, menjaga keandalan sinkronisasi, dan mengamankan akses API server.</td>
+            <td><strong>Diagnostik, Notifikasi &amp; Keamanan</strong></td>
+            <td>Log aktivitas kasir, token notifikasi perangkat (FCM) opsional untuk pop-up pesanan baru, UUID referensi transaksi Rol, status integritas aplikasi (Firebase App Check).</td>
+            <td>Mengirim notifikasi pesanan masuk secara real-time, mencegah penyalahgunaan kuota, menjaga keandalan sinkronisasi, dan mengamankan akses API server.</td>
           </tr>
         </tbody>
       </table>
@@ -210,20 +210,24 @@
       <ul>
         <li><strong>Kamera (<code>CAMERA</code>):</strong> Hanya digunakan secara lokal saat memindai barcode/QR produk atau kode transaksi. Video/foto kamera tidak diunggah atau disimpan sebagai rekaman di server.</li>
         <li><strong>Bluetooth (<code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_CONNECT</code>) &amp; USB Host:</strong> Hanya digunakan untuk mencari dan menghubungkan printer thermal ESC/POS guna mencetak struk belanja dan label barcode. Flag <code>neverForLocation</code> diterapkan sehingga aplikasi tidak melacak lokasi pengguna.</li>
-        <li><strong>Notifikasi (<code>POST_NOTIFICATIONS</code>):</strong> Menampilkan pengingat status sinkronisasi offline atau peringatan kuota Rol.</li>
+        <li><strong>Notifikasi (<code>POST_NOTIFICATIONS</code>):</strong> Menampilkan pop-up pesanan baru, pengingat bukti bayar masuk, status sinkronisasi offline, atau peringatan kuota Rol.</li>
         <li><strong>Penyimpanan / Galeri:</strong> Menggunakan <em>Android Photo Picker</em> &amp; <em>Storage Access Framework (SAF)</em> tanpa meminta izin baca galeri penuh.</li>
       </ul>
 
       <h2>4. Keamanan, Enkripsi &amp; Penyimpanan Data</h2>
       <div class="safe-box">
         <strong>Perlindungan Data Teknis:</strong>
-        Seluruh komunikasi antara aplikasi Kasir KU dan server backend (<code>mahika.mitraweb.it</code>) dienkripsi menggunakan <strong>HTTPS/TLS</strong> (lalu lintas cleartext diblokir). Kata sandi tidak disimpan dalam bentuk teks biasa, melainkan diamankan menggunakan hash kriptografis (<strong>bcrypt</strong> di server &amp; <strong>PBKDF2-HMAC-SHA256</strong> bersalt di lokal), serta token sesi dienkripsi menggunakan <strong>Android Keystore AES-256-GCM</strong>.
+        Seluruh komunikasi antara aplikasi Kasir KU dan server backend (<code>mahika.mitraweb.it</code>) dienkripsi menggunakan <strong>HTTPS/TLS</strong> (lalu lintas cleartext diblokir). Kata sandi tidak disimpan dalam bentuk teks biasa, melainkan diamankan menggunakan hash kriptografis (<strong>bcrypt</strong> di server &amp; <strong>PBKDF2-HMAC-SHA256</strong> bersalt di lokal), bukti pembayaran disimpan di direktori privat terautentikasi, serta token sesi dienkripsi menggunakan <strong>Android Keystore AES-256-GCM</strong>.
       </div>
 
-      <h2>5. Pembagian Data ke Pihak Ketiga</h2>
+      <h2>5. Pembagian Data ke Pihak Ketiga &amp; Ketentuan Pembayaran Fisik Toko</h2>
       <p>
-        Kasir KU <strong>tidak menjual, menyewakan, atau membagikan</strong> data pribadi maupun data transaksi toko Anda kepada pihak ketiga untuk keperluan periklanan, pemasaran, atau penambangan data. Data hanya diproses pada infrastruktur server layanan Kasir KU dan infrastruktur autentikasi/keamanan resmi Google Play / Firebase App Check.
+        Kasir KU <strong>tidak menjual, menyewakan, atau membagikan</strong> data pribadi maupun data transaksi toko Anda kepada pihak ketiga untuk keperluan periklanan, pemasaran, atau penambangan data. Data hanya diproses pada infrastruktur server layanan Kasir KU dan infrastruktur resmi Google Play / Firebase (App Check &amp; Cloud Messaging).
       </p>
+      <div class="highlight">
+        <strong>Pemisahan Tegas Pembayaran QRIS &amp; Transfer Bank:</strong>
+        Metode pembayaran Non-Tunai (QRIS dan Transfer Bank) di dalam Kasir KU <strong>hanya digunakan untuk transaksi barang, jasa, atau reservasi fisik</strong> secara langsung antara pelanggan dan toko/merchant pengguna. Fitur ini <strong>tidak digunakan</strong> untuk membeli fitur digital aplikasi, langganan aplikasi, ataupun kuota Rol.
+      </div>
 
       <h2>6. Retensi Data &amp; Penghapusan Akun Mandiri</h2>
       <ul>

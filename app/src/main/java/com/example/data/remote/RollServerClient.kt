@@ -334,14 +334,14 @@ class RollServerClient(
                 data.optBoolean("is_verified", true)
             }
             val parsedMainBalance = when {
-                storeObj.has("roll_balance") -> storeObj.optInt("roll_balance", 50)
-                data.has("roll_balance") -> data.optInt("roll_balance", 50)
-                else -> 50
+                storeObj.has("roll_balance") -> storeObj.optInt("roll_balance", 20)
+                data.has("roll_balance") -> data.optInt("roll_balance", 20)
+                else -> 20
             }.coerceAtLeast(0)
             val parsedReserveBalance = when {
-                storeObj.has("reserve_roll_balance") -> storeObj.optInt("reserve_roll_balance", 30)
-                data.has("reserve_roll_balance") -> data.optInt("reserve_roll_balance", 30)
-                else -> 30
+                storeObj.has("reserve_roll_balance") -> storeObj.optInt("reserve_roll_balance", 10)
+                data.has("reserve_roll_balance") -> data.optInt("reserve_roll_balance", 10)
+                else -> 10
             }.coerceAtLeast(0)
             val updated = if (persistSession) {
                 updateAndPersistState { prev ->

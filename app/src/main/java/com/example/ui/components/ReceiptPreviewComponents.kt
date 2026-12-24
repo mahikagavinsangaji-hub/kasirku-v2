@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,6 +62,8 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.ReceiptExtraSettings
 import com.example.domain.model.RECEIPT_PROMO_FOOTER
 import com.example.domain.model.StoreSettings
 import com.example.domain.model.TransactionRecord
@@ -73,6 +76,7 @@ import com.example.ui.theme.SlateTextMuted
 import com.example.ui.theme.SlateTextPrimary
 import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.SuccessGreen
+import com.example.util.BarcodeGenerator
 import com.example.util.EscPosPrinterManager
 import com.example.util.Formatters
 import com.example.util.WhatsAppManager
@@ -86,9 +90,16 @@ fun ReceiptPreviewDialog(
     transaction: TransactionRecord,
     settings: StoreSettings,
     onDismiss: () -> Unit,
-    onPrintClick: (() -> Unit)? = null
+    onPrintClick: (() -> Unit)? = null,
+    extraSettings: ReceiptExtraSettings? = null
 ) {
     val context = LocalContext.current
+    val resolvedExtra = extraSettings ?: remember(context) {
+        LocalPosExtrasStore.getReceiptExtraSettings(context)
+    }
+    val paymentConfig = remember(context) {
+        LocalPosExtrasStore.getPaymentQrConfig(context)
+    }
     val is80mm = settings.kertasUkuran == "80mm"
     var waPhone by remember(transaction.idTransaksi) {
         mutableStateOf(transaction.parseCustomerPhone())
@@ -186,6 +197,14 @@ fun ReceiptPreviewDialog(
                             color = SlateTextPrimary,
                             textAlign = TextAlign.Center
                         )
+                        if (resolvedExtra.headerSubtitle.isNotBlank()) {
+                            Text(
+                                text = resolvedExtra.headerSubtitle,
+                                fontSize = 11.sp,
+                                color = SlateTextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                         if (settings.tampilAlamat && settings.alamat.isNotBlank()) {
                             Text(
                                 text = settings.alamat,
@@ -214,13 +233,19 @@ fun ReceiptPreviewDialog(
                         if (customer.isNotBlank()) {
                             ReceiptLine("Pelanggan", customer)
                         }
+                        val customerPhone = transaction.parseCustomerPhone()
+                        if (resolvedExtra.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
+                            ReceiptLine("No. WA", customerPhone)
+                        }
                         val customerNote = transaction.parseCustomerNote()
                         if (customerNote.isNotBlank()) {
                             ReceiptLine("Keterangan", customerNote)
                         }
                         val specialLabel = transaction.parseSpecialPriceLabel()
-                        if (specialLabel.isNotBlank() || transaction.metodePesanan.startsWith("Harga Khusus", ignoreCase = true)) {
-                            ReceiptLine("Mode Harga", transaction.metodePesanan)
+                        if (resolvedExtra.tampilModeLayanan &&
+                            (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
+                        ) {
+                            ReceiptLine("Layanan", transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" })
                         }
                         ReceiptLine("Status", transaction.status)
 
@@ -348,6 +373,17 @@ fun ReceiptPreviewDialog(
                                         fontFamily = FontFamily.Monospace,
                                         color = SlateTextPrimary
                                     )
+                                    if (resolvedExtra.tampilCatatanItem &&
+                                        item.catatanKhusus.isNotBlank() &&
+                                        item.catatanKhusus != "Produk Custom"
+                                    ) {
+                                        Text(
+                                            text = "  Catatan: ${item.catatanKhusus}",
+                                            fontSize = 10.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = PrimaryBlue
+                                        )
+                                    }
                                     if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                                         ReceiptLine(
                                             "  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}",
@@ -432,7 +468,35 @@ fun ReceiptPreviewDialog(
                             }
                         }
 
-                        if (ptsEarned > 0 || tierName.isNotBlank()) {
+                        if (resolvedExtra.tampilInfoNonTunai &&
+                            transaction.metodeBayar.contains("Non-Tunai", ignoreCase = true)
+                        ) {
+                            val activeBanks = paymentConfig.bankAccounts.filter { it.isActive }
+                            if (activeBanks.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                DashedDivider()
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Info Transfer Non-Tunai:",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = SlateTextSecondary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                activeBanks.forEach { bank ->
+                                    Text(
+                                        text = "• ${bank.bankName} ${bank.accountNumber} a.n. ${bank.accountHolder}",
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = SlateTextPrimary,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        if (resolvedExtra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) {
                             Spacer(Modifier.height(6.dp))
                             Surface(
                                 color = PrimaryBlueContainer.copy(alpha = 0.6f),
@@ -458,6 +522,27 @@ fun ReceiptPreviewDialog(
                             }
                         }
 
+                        if (resolvedExtra.tampilQrTransaksi) {
+                            val qrBmp = remember(transaction.idTransaksi) {
+                                BarcodeGenerator.generateQrBitmap(transaction.idTransaksi, 160)
+                            }
+                            if (qrBmp != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Image(
+                                    bitmap = qrBmp.asImageBitmap(),
+                                    contentDescription = "QR Kode Transaksi",
+                                    modifier = Modifier.size(88.dp)
+                                )
+                                Text(
+                                    text = transaction.idTransaksi.takeLast(14),
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = SlateTextMuted,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
                         Spacer(Modifier.height(10.dp))
                         DashedDivider()
                         Spacer(Modifier.height(10.dp))
@@ -471,12 +556,14 @@ fun ReceiptPreviewDialog(
                             )
                             Spacer(Modifier.height(4.dp))
                         }
-                        Text(
-                            text = RECEIPT_PROMO_FOOTER,
-                            fontSize = 10.5.sp,
-                            color = SlateTextMuted,
-                            textAlign = TextAlign.Center
-                        )
+                        if (resolvedExtra.tampilFooterPromo) {
+                            Text(
+                                text = RECEIPT_PROMO_FOOTER,
+                                fontSize = 10.5.sp,
+                                color = SlateTextMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 
@@ -555,9 +642,9 @@ fun ReceiptPreviewDialog(
                                 Text("WA Gambar", color = SuccessGreen, maxLines = 1)
                             }
                         }
-                        if (waStatusMsg != null) {
+                        waStatusMsg?.let { statusText ->
                             Text(
-                                text = waStatusMsg!!,
+                                text = statusText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = SlateTextSecondary
                             )

@@ -96,6 +96,12 @@ object WeakNetworkSyncStabilizer {
                 return false
             }
             if (cursor is com.example.data.remote.PrivateApiException) {
+                if (cursor.errorCode.equals("MAINTENANCE_MODE", ignoreCase = true)) {
+                    return false
+                }
+                if (cursor.statusCode == 503 && cursor.retryAfterSeconds > MAX_RETRYABLE_RATE_LIMIT_SEC) {
+                    return false
+                }
                 if (cursor.statusCode == 429) {
                     return cursor.retryAfterSeconds <= MAX_RETRYABLE_RATE_LIMIT_SEC
                 }

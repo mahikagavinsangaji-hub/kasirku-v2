@@ -1,11 +1,14 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -76,10 +79,20 @@ fun KasirKuTheme(
     content: @Composable () -> Unit
 ) {
     applyKasirColorPalette(darkTheme)
-    MaterialTheme(
-        colorScheme = if (darkTheme) KasirDarkColorScheme else KasirLightColorScheme,
-        typography = KasirTypography,
-        shapes = KasirShapes,
-        content = content
-    )
+    BoxWithConstraints {
+        val responsiveSpec = remember(maxWidth) {
+            resolveKasirResponsiveSpec(maxWidth)
+        }
+        val responsiveTypography = remember(responsiveSpec) {
+            KasirTypography.scaledFor(responsiveSpec)
+        }
+        CompositionLocalProvider(LocalResponsiveSpec provides responsiveSpec) {
+            MaterialTheme(
+                colorScheme = if (darkTheme) KasirDarkColorScheme else KasirLightColorScheme,
+                typography = responsiveTypography,
+                shapes = KasirShapes,
+                content = content
+            )
+        }
+    }
 }

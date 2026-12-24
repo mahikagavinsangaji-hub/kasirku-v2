@@ -100,6 +100,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.ReceiptExtraSettings
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.LegalWebUrlsEditorDialog
 import com.example.ui.components.ProductThumbnail
@@ -190,6 +192,7 @@ fun SettingsScreen(
     var tampilAlamat by remember(storeSettings) { mutableStateOf(storeSettings.tampilAlamat) }
     var tampilTelp by remember(storeSettings) { mutableStateOf(storeSettings.tampilTelp) }
     var tampilLogo by remember(storeSettings) { mutableStateOf(storeSettings.tampilLogo) }
+    var receiptExtra by remember { mutableStateOf(LocalPosExtrasStore.getReceiptExtraSettings(context)) }
     var selectedPrinterAddr by remember(storeSettings) { mutableStateOf(storeSettings.printerAddress) }
     var selectedPrinterName by remember(storeSettings) { mutableStateOf(storeSettings.printerName) }
     var waStoreNumber by remember(storeSettings) { mutableStateOf(storeSettings.waStoreNumber) }
@@ -569,9 +572,60 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = SlateBorder)
 
+                fun updateReceiptExtra(next: ReceiptExtraSettings) {
+                    receiptExtra = next
+                    LocalPosExtrasStore.saveReceiptExtraSettings(context, next)
+                }
+
                 SwitchRow("Tampilkan Logo Toko di Struk", tampilLogo) { tampilLogo = it }
                 SwitchRow("Tampilkan Alamat di Struk", tampilAlamat) { tampilAlamat = it }
                 SwitchRow("Tampilkan Nomor Telepon di Struk", tampilTelp) { tampilTelp = it }
+                OutlinedTextField(
+                    value = receiptExtra.headerSubtitle,
+                    onValueChange = { updateReceiptExtra(receiptExtra.copy(headerSubtitle = it.take(80))) },
+                    label = { Text("Subjudul / Jam Buka Header Struk (Opsional)") },
+                    placeholder = { Text("Misal: Buka Setiap Hari 08.00 – 22.00") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_receipt_subtitle_input")
+                )
+                SwitchRow("Tampilkan Mode Layanan (Dine-In / Take Away)", receiptExtra.tampilModeLayanan) {
+                    updateReceiptExtra(receiptExtra.copy(tampilModeLayanan = it))
+                }
+                SwitchRow("Tampilkan Nomor WA Pelanggan", receiptExtra.tampilNoWaPelanggan) {
+                    updateReceiptExtra(receiptExtra.copy(tampilNoWaPelanggan = it))
+                }
+                SwitchRow("Tampilkan Catatan Item (Token / Custom)", receiptExtra.tampilCatatanItem) {
+                    updateReceiptExtra(receiptExtra.copy(tampilCatatanItem = it))
+                }
+                SwitchRow("Tampilkan Info Member & Poin Loyalty", receiptExtra.tampilInfoLoyalty) {
+                    updateReceiptExtra(receiptExtra.copy(tampilInfoLoyalty = it))
+                }
+                SwitchRow("Tampilkan Rekening saat Non-Tunai", receiptExtra.tampilInfoNonTunai) {
+                    updateReceiptExtra(receiptExtra.copy(tampilInfoNonTunai = it))
+                }
+                SwitchRow("Tampilkan QR Kode Transaksi di Struk", receiptExtra.tampilQrTransaksi) {
+                    updateReceiptExtra(receiptExtra.copy(tampilQrTransaksi = it))
+                }
+                SwitchRow("Tampilkan Footer Promosi Aplikasi", receiptExtra.tampilFooterPromo) {
+                    updateReceiptExtra(receiptExtra.copy(tampilFooterPromo = it))
+                }
+                Text("Feed Bawah Minimal (Hemat Kertas)", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1, 2, 3).forEach { lines ->
+                        FilterChip(
+                            selected = receiptExtra.feedLinesMinimal == lines,
+                            onClick = { updateReceiptExtra(receiptExtra.copy(feedLinesMinimal = lines)) },
+                            label = { Text("$lines Baris") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryBlueContainer,
+                                selectedLabelColor = PrimaryBlue
+                            )
+                        )
+                    }
+                }
 
                 HorizontalDivider(color = SlateBorder)
 
@@ -673,6 +727,7 @@ fun SettingsScreen(
                     }
                     Button(
                         onClick = {
+                            LocalPosExtrasStore.saveReceiptExtraSettings(context, receiptExtra)
                             viewModel.savePrinterSettings(
                                 printerModul = printerModul,
                                 printerTipe = printerTipe,
@@ -881,6 +936,13 @@ fun SettingsScreen(
             )
         }
 
+        // 4C-2. Pembaruan Aplikasi Resmi Google Play (tanpa sideload APK)
+        item {
+            com.example.ui.components.PlayUpdateSettingsCard(
+                onStatusMessage = { msg -> viewModel.emitMessage(msg) }
+            )
+        }
+
         // 4D. Retensi Riwayat Lokal (90-180 Hari)
         item {
             SettingsCard(title = "Retensi Riwayat Lokal (90–180 Hari)", icon = Icons.Default.History) {
@@ -978,6 +1040,30 @@ fun SettingsScreen(
                 Text("Logout dari Akun", fontWeight = FontWeight.Bold)
             }
         }
+
+        // 6. Informasi Versi Aplikasi (bagian paling bawah Pengaturan)
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 12.dp)
+                    .testTag("settings_app_version_footer"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Kasir KU • Versi v${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SlateTextSecondary
+                )
+                Text(
+                    text = context.packageName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SlateTextMuted
+                )
+            }
+        }
     }
 
     pendingCropUri?.let { cropSrc ->
@@ -1057,17 +1143,28 @@ fun SettingsScreen(
             tanggal = Formatters.todayDate(),
             waktu = Formatters.currentTime(),
             kasir = ownerName,
-            metodePesanan = "Bayar Langsung",
-            metodeBayar = "Tunai",
-            totalHarga = 45000L,
-            bayar = 50000L,
-            kembalian = 5000L,
+            metodePesanan = "Dine-In • Meja 1",
+            metodeBayar = "Non-Tunai",
+            totalHarga = 77000L,
+            bayar = 77000L,
+            kembalian = 0L,
             status = "Selesai",
             detailItemJson = TransactionRecord.encodeDetailJson(
                 items = listOf(
-                    CartItem("1", "8991001", "Es Kopi Susu Aren", 18000L, 2, "cup"),
-                    CartItem("2", "8991002", "Roti Bakar Cokelat", 9000L, 1, "pcs")
+                    CartItem("1", "8991001", "Es Kopi Susu Aren", 18000L, 1, "cup"),
+                    CartItem("2", "8991002", "Roti Bakar Cokelat", 9000L, 1, "pcs"),
+                    CartItem(
+                        productId = "CUSTOM-TOKEN",
+                        kodeBarcode = "CUSTOM",
+                        namaProduk = "Token Listrik 50.000",
+                        hargaJual = 50000L,
+                        qty = 1,
+                        satuan = "trx",
+                        catatanKhusus = "[Token] 1234-5678-9012-3456"
+                    )
                 ),
+                customerName = "Budi Santoso",
+                customerPhone = "081234567890",
                 kasirRole = "Admin"
             )
         )
@@ -1075,7 +1172,8 @@ fun SettingsScreen(
             transaction = sampleTrx,
             settings = currentDraftSettings,
             onDismiss = { showReceiptPreview = false },
-            onPrintClick = { viewModel.testPrint(currentDraftSettings) }
+            onPrintClick = { viewModel.testPrint(currentDraftSettings) },
+            extraSettings = receiptExtra
         )
     }
 

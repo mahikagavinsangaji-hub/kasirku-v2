@@ -179,6 +179,16 @@ fun OwnerMainScreen(
     var showThemeSelectorDialog by remember { mutableStateOf(false) }
     var showOfflineOutboxLogoutConfirm by remember { mutableStateOf(false) }
     var showFullPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    val inAppOrderPopup by com.example.sync.OrderNotificationHelper.inAppPopup.collectAsStateWithLifecycle()
+    val pendingOpenPesanan by com.example.sync.OrderNotificationHelper.pendingOpenPesanan.collectAsStateWithLifecycle()
+    var focusedQueueOrderId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingOpenPesanan) {
+        if (pendingOpenPesanan) {
+            focusedQueueOrderId = com.example.sync.OrderNotificationHelper.consumeOpenPesanan()
+            currentPage = OwnerPage.PESANAN
+        }
+    }
 
     val triggerSafeLogout = {
         if (rollState.outbox.isNotEmpty() && (!isOnline || rollState.maintenanceMode)) {
@@ -598,7 +608,11 @@ fun OwnerMainScreen(
                             requestedSubPage = produkInitialSubPage,
                             navigationNonce = produkNavNonce
                         )
-                        OwnerPage.PESANAN -> PendingOrdersScreen(viewModel = viewModel)
+                        OwnerPage.PESANAN -> PendingOrdersScreen(
+                            viewModel = viewModel,
+                            focusOrderId = focusedQueueOrderId,
+                            onClearFocus = { focusedQueueOrderId = null }
+                        )
                         OwnerPage.RIWAYAT -> TransactionHistoryScreen(viewModel = viewModel)
                         OwnerPage.PELANGGAN -> CustomerManagementScreen(viewModel = viewModel)
                         OwnerPage.MANAJEMEN_KASIR -> CashierManagementScreen(viewModel = viewModel)
@@ -638,6 +652,15 @@ fun OwnerMainScreen(
                 message = welcomeTopPopup,
                 onDismiss = { viewModel.dismissWelcomeTopPopup() },
                 applyStatusBarsPadding = false
+            )
+            com.example.ui.components.InAppOrderPopupBanner(
+                alert = inAppOrderPopup,
+                onOpenOrder = { alert ->
+                    com.example.sync.OrderNotificationHelper.dismissInAppPopup()
+                    focusedQueueOrderId = alert.orderId.takeIf { it.isNotBlank() }
+                    currentPage = OwnerPage.PESANAN
+                },
+                onDismiss = { com.example.sync.OrderNotificationHelper.dismissInAppPopup() }
             )
         }
     } // end root Box

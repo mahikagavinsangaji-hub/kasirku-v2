@@ -163,7 +163,17 @@ object PrivateApiClient {
         if (err == null) return "Kesalahan tidak diketahui"
         if (err is PrivateApiException) {
             if (looksLikeHtml(err.body)) {
-                return "URL server mengembalikan halaman HTML (${err.statusCode} Not Found), bukan JSON API. Periksa URL Server Hosting (misal: https://mahika.mitraweb.it/kasirku)."
+                return if (err.statusCode in 502..504) {
+                    "Server sedang diperbarui sebentar. Transaksi kasir tetap aman disimpan di perangkat dan akan tersinkron otomatis."
+                } else {
+                    "URL server mengembalikan halaman HTML (${err.statusCode} Not Found), bukan JSON API. Periksa URL Server Hosting (misal: https://mahika.mitraweb.it/kasirku)."
+                }
+            }
+            if (err.errorCode.equals("MAINTENANCE_MODE", ignoreCase = true)) {
+                val maintMsg = parseErrorMessageFromBody(err.body)
+                return maintMsg.ifBlank {
+                    "Server sedang diperbarui sebentar. Transaksi kasir tetap aman disimpan di perangkat dan akan tersinkron otomatis."
+                }
             }
             val parsedMsg = parseErrorMessageFromBody(err.body)
             if (parsedMsg.isNotBlank()) {
@@ -192,6 +202,7 @@ object PrivateApiClient {
                 } else {
                     "Terlalu banyak permintaan ke server dalam waktu singkat. Silakan tunggu beberapa detik lalu coba lagi."
                 }
+                503 -> "Server sedang diperbarui sebentar. Transaksi kasir tetap aman disimpan di perangkat dan akan tersinkron otomatis."
                 in 500..599 -> "Server hosting mahika.mitraweb.it sedang mengalami gangguan (${err.statusCode})."
                 else -> err.message
             }
@@ -283,10 +294,16 @@ object PrivateApiClient {
                 val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceAtLeast(0L)
                     ?: parseRetryAfterFromBody(raw)
                 if (looksLikeHtml(raw)) {
+                    val isGatewayOrMaint = resp.code in 502..504
                     throw PrivateApiException(
                         statusCode = resp.code,
-                        message = "Server mengembalikan halaman HTML (${resp.code} Not Found), bukan JSON API. Periksa URL Server Hosting Anda.",
+                        message = if (isGatewayOrMaint) {
+                            "Server sedang diperbarui sebentar. Transaksi kasir tetap aman disimpan di perangkat dan akan tersinkron otomatis."
+                        } else {
+                            "Server mengembalikan halaman HTML (${resp.code} Not Found), bukan JSON API. Periksa URL Server Hosting Anda."
+                        },
                         body = raw,
+                        errorCode = if (isGatewayOrMaint) "MAINTENANCE_MODE" else "",
                         retryAfterSeconds = retryAfterSec
                     )
                 }

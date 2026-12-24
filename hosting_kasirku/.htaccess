@@ -1,4 +1,4 @@
-# Konfigurasi Apache untuk folder hosting Kasir KU (misal: public_html/kasirku/)
+# Konfigurasi Apache untuk folder hosting Kasir KU (public_html/kasirku/)
 
 Options -Indexes
 
@@ -9,14 +9,29 @@ Options -Indexes
     RewriteCond %{HTTP:Authorization} ^(.*)
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
 
-    # Arahkan seluruh request /api/... ke api/index.php
-    RewriteRule ^api/?$ api/index.php [L,QSA]
+    # =====================================================================
+    # PENGATUR VERSI API (TUKAR 'v1' <-> 'v2' CUKUP DI 1 BARIS DI BAWAH!)
+    # - /kasirku/api/...  -> diarahkan ke versi aktif (default: v1)
+    # - /kasirku/v1/...   -> akses langsung versi v1 (tes / APK lama)
+    # - /kasirku/v2/...   -> akses langsung versi v2 (tes / APK baru)
+    #
+    # CARA SWITCH KE v2: ubah "v1/index.php" menjadi "v2/index.php".
+    # CARA ROLLBACK KE v1: ubah kembali "v2/index.php" menjadi "v1/index.php".
+    # =====================================================================
     RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^api/(.*)$ api/index.php?route=$1 [L,QSA]
+    RewriteRule ^api(?:/(.*))?$ v1/index.php?route=$1 [L,QSA]
+
+    # Akses langsung ke folder v1 (untuk pengujian atau APK lama)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^v1(?:/(.*))?$ v1/index.php?route=$1 [L,QSA]
+
+    # Akses langsung ke folder v2 (untuk pengujian atau APK baru)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^v2(?:/(.*))?$ v2/index.php?route=$1 [L,QSA]
 </IfModule>
 
-# Blokir akses browser langsung ke file SQL & panduan
-<FilesMatch "^(schema\.sql|CARA_UPLOAD\.md|\.env)$">
+# Blokir akses browser langsung ke file sensitif, konfigurasi bersama, flag pemeliharaan, backup, zip, SQL & panduan
+<FilesMatch "^(config\.local\.php|config\.local\.example\.php|maintenance\.flag|schema\.sql|CARA_UPLOAD\.md|PANDUAN_V1_V2\.md|\.env|.*\.(bak|old|orig|sql|zip))$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

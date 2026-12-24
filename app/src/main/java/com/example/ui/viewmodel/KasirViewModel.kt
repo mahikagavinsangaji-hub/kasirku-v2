@@ -391,12 +391,26 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
     // --- POS & Checkout Delegations ---
 
     fun effectiveDiscountedPrice(product: Product): Long = posViewModel.effectiveDiscountedPrice(product)
+    fun findProductByBarcode(code: String): Product? = posViewModel.findProductByBarcode(code)
     fun addToCart(product: Product) = posViewModel.addToCart(product)
+    fun addToCartWithQty(product: Product, qtyToAdd: Int) = posViewModel.addToCartWithQty(product, qtyToAdd)
+    fun addToCartWithVariant(
+        product: Product,
+        qtyToAdd: Int,
+        extraPricePerUnit: Long,
+        variantSummary: String
+    ) = posViewModel.addToCartWithVariant(product, qtyToAdd, extraPricePerUnit, variantSummary)
     fun incrementCartItem(productId: String) = posViewModel.incrementCartItem(productId)
     fun decrementCartItem(productId: String) = posViewModel.decrementCartItem(productId)
     fun removeCartItem(productId: String) = posViewModel.removeCartItem(productId)
-    fun addCustomProductToCart(name: String, price: Long, qty: Int = 1, unit: String = "") =
-        posViewModel.addCustomProductToCart(name, price, qty, unit)
+    fun addCustomProductToCart(
+        name: String,
+        price: Long,
+        qty: Int = 1,
+        unit: String = "",
+        subMenu: String = "",
+        detailNote: String = ""
+    ) = posViewModel.addCustomProductToCart(name, price, qty, unit, subMenu, detailNote)
     fun updateCartItem(productId: String, name: String, price: Long, qty: Int, unit: String) =
         posViewModel.updateCartItem(productId, name, price, qty, unit)
     fun clearCart() = posViewModel.clearCart()
@@ -491,9 +505,10 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
         satuan: String,
         fotoUrl: String,
         expiredDate: String = "",
+        onSavedProductId: ((String) -> Unit)? = null,
         onDone: () -> Unit
     ) = inventoryViewModel.saveProduct(
-        existingId, kodeBarcode, namaProduk, kategori, hargaBeli, hargaJual, stok, satuan, fotoUrl, expiredDate, onDone
+        existingId, kodeBarcode, namaProduk, kategori, hargaBeli, hargaJual, stok, satuan, fotoUrl, expiredDate, onSavedProductId, onDone
     )
 
     fun saveProductsBatch(newProducts: List<Product>, onDone: () -> Unit) =
@@ -550,6 +565,8 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
     ) = inventoryViewModel.submitStockOutbound(product, qtyKeluar, alasan, catatan, onDone)
     fun submitStockOpname(entries: List<OpnameDraftEntry>, catatanUmum: String, onDone: () -> Unit = {}) =
         inventoryViewModel.submitStockOpname(entries, catatanUmum, onDone)
+    fun adjustProductStockInline(product: Product, newStock: Int, reason: String, onDone: () -> Unit = {}) =
+        inventoryViewModel.adjustProductStockInline(product, newStock, reason, onDone)
 
     fun saveCustomer(
         existingId: String?,

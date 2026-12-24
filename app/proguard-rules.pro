@@ -38,3 +38,10 @@
 # ZXing & Coil
 -keep class com.google.zxing.** { *; }
 -dontwarn coil.**
+
+# Google Play In-App Update & Firebase Cloud Messaging
+-keep class com.google.android.play.core.** { *; }
+-dontwarn com.google.android.play.core.**
+-keep class com.google.firebase.messaging.** { *; }
+-keep class com.example.sync.KasirFirebaseMessagingService { *; }
+

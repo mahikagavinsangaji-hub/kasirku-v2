@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import com.example.sync.CloudSyncWorker
+import com.example.sync.OrderNotificationHelper
 import com.example.sync.ServerKeepAliveWorker
 import com.example.sync.SyncCoordinator
 import com.example.sync.SyncNotificationHelper
@@ -26,6 +27,7 @@ class KasirApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         SyncNotificationHelper.ensureChannel(applicationContext)
+        OrderNotificationHelper.ensureChannel(applicationContext)
         SyncCoordinator.ensurePeriodicBackgroundSync(applicationContext)
         SyncCoordinator.ensureDailyKeepAlivePing(applicationContext)
 

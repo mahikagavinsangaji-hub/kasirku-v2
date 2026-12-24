@@ -402,7 +402,7 @@ object ExcelManager {
             writeZipEntry(zip, "xl/_rels/workbook.xml.rels", WORKBOOK_RELS_XML)
             writeZipEntry(zip, "xl/workbook.xml", buildWorkbookXml(escapeXml(sheetName)))
             writeZipEntry(zip, "xl/styles.xml", STYLES_XML)
-            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(rows))
+            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml(sheetName, rows))
         }
         return outFile
     }
@@ -413,10 +413,14 @@ object ExcelManager {
         zip.closeEntry()
     }
 
-    private fun buildSheetXml(rows: List<List<String>>): String {
+    private fun buildSheetXml(sheetName: String, rows: List<List<String>>): String {
         val sb = StringBuilder()
+        val safeTitle = escapeXml(sheetName.replace("_", " "))
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+        sb.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
+        sb.append("""<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
+        sb.append("""<sheetData>""")
         rows.forEachIndexed { rIdx, row ->
             val rowNum = rIdx + 1
             val isBoldRow = rIdx == 0 ||
@@ -437,7 +441,11 @@ object ExcelManager {
             }
             sb.append("</row>")
         }
-        sb.append("</sheetData></worksheet>")
+        sb.append("""</sheetData>""")
+        sb.append("""<pageMargins left="0.4" right="0.4" top="0.55" bottom="0.55" header="0.25" footer="0.25"/>""")
+        sb.append("""<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>""")
+        sb.append("""<headerFooter><oddHeader>&amp;L&amp;B$safeTitle&amp;R&amp;D</oddHeader><oddFooter>&amp;LKasir KU • Laporan A4&amp;RHal. &amp;P / &amp;N</oddFooter></headerFooter>""")
+        sb.append("""</worksheet>""")
         return sb.toString()
     }
 

@@ -188,12 +188,23 @@ fun KasirMainScreen(
     val showServicePrivacyNoticeDialog by viewModel.showServicePrivacyNoticeDialog.collectAsStateWithLifecycle()
     val privacyPolicyUrl by viewModel.privacyPolicyUrl.collectAsStateWithLifecycle()
     val accountDeletionUrl by viewModel.accountDeletionUrl.collectAsStateWithLifecycle()
+    val inAppOrderPopup by com.example.sync.OrderNotificationHelper.inAppPopup.collectAsStateWithLifecycle()
+    val pendingOpenPesanan by com.example.sync.OrderNotificationHelper.pendingOpenPesanan.collectAsStateWithLifecycle()
+    var focusedQueueOrderId by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var selectedPage by remember { mutableStateOf(KasirPage.DASHBOARD) }
     var isCheckoutOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingOpenPesanan) {
+        if (pendingOpenPesanan) {
+            focusedQueueOrderId = com.example.sync.OrderNotificationHelper.consumeOpenPesanan()
+            isCheckoutOpen = false
+            selectedPage = KasirPage.PESANAN
+        }
+    }
     var showTutupKasirDialog by remember { mutableStateOf(false) }
     var showThemeSelectorDialog by remember { mutableStateOf(false) }
     var showOfflineOutboxLogoutConfirm by remember { mutableStateOf(false) }
@@ -598,7 +609,11 @@ fun KasirMainScreen(
                                 readOnly = false
                             )
                             KasirPage.DISKON -> DiscountManagementScreen(viewModel = viewModel)
-                            KasirPage.PESANAN -> PendingOrdersScreen(viewModel = viewModel)
+                            KasirPage.PESANAN -> PendingOrdersScreen(
+                                viewModel = viewModel,
+                                focusOrderId = focusedQueueOrderId,
+                                onClearFocus = { focusedQueueOrderId = null }
+                            )
                             KasirPage.RIWAYAT -> TransactionHistoryScreen(viewModel = viewModel)
                             KasirPage.KAS -> KasirCashFlowScreen(viewModel = viewModel)
                             KasirPage.GUDANG -> WarehouseScreen(viewModel = viewModel)
@@ -628,6 +643,16 @@ fun KasirMainScreen(
                 message = welcomeTopPopup,
                 onDismiss = { viewModel.dismissWelcomeTopPopup() },
                 applyStatusBarsPadding = false
+            )
+            com.example.ui.components.InAppOrderPopupBanner(
+                alert = inAppOrderPopup,
+                onOpenOrder = { alert ->
+                    com.example.sync.OrderNotificationHelper.dismissInAppPopup()
+                    isCheckoutOpen = false
+                    focusedQueueOrderId = alert.orderId.takeIf { it.isNotBlank() }
+                    selectedPage = KasirPage.PESANAN
+                },
+                onDismiss = { com.example.sync.OrderNotificationHelper.dismissInAppPopup() }
             )
         }
     } // end root Box

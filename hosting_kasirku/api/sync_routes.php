@@ -359,7 +359,8 @@ function kasirku_handle_sync_upsert(PDO $pdo, string $table, string $storeId, ar
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        kasirku_error('Gagal menyimpan sinkronisasi tabel ' . $table . ': ' . $e->getMessage(), 500, 'SYNC_UPSERT_ERROR');
+        error_log('[kasirku][sync] Upsert failed table=' . $table . ' store=' . $storeId . ': ' . $e->getMessage());
+        kasirku_error('Gagal menyimpan sinkronisasi tabel ' . $table . '. Silakan coba lagi.', 500, 'SYNC_UPSERT_ERROR');
     }
 }
 

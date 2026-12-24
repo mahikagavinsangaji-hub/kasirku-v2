@@ -27,13 +27,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomItemHistoryEntity::class,
         CashierDeviceEntity::class,
         DeviceTransferRequestEntity::class,
-        CashierDeviceAuditLogEntity::class
+        CashierDeviceAuditLogEntity::class,
+        QueueOrderEntity::class,
+        NotificationEventEntity::class,
+        ReservationEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class KasirDatabase : RoomDatabase() {
     abstract fun kasirDao(): KasirDao
+    abstract fun queueV2Dao(): QueueV2Dao
 
     companion object {
         @Volatile
@@ -575,6 +579,81 @@ abstract class KasirDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `queue_orders` (
+                        `id` TEXT NOT NULL,
+                        `queueDate` TEXT NOT NULL,
+                        `queueSeq` INTEGER NOT NULL DEFAULT 0,
+                        `queueCode` TEXT NOT NULL DEFAULT '',
+                        `source` TEXT NOT NULL DEFAULT 'POS_CASHIER',
+                        `serviceMode` TEXT NOT NULL DEFAULT 'DINE_IN',
+                        `tableCode` TEXT NOT NULL DEFAULT '',
+                        `customerName` TEXT NOT NULL DEFAULT '',
+                        `customerWhatsapp` TEXT NOT NULL DEFAULT '',
+                        `customerNote` TEXT NOT NULL DEFAULT '',
+                        `paymentMethod` TEXT NOT NULL DEFAULT 'TUNAI',
+                        `paymentStatus` TEXT NOT NULL DEFAULT 'UNPAID',
+                        `orderStatus` TEXT NOT NULL DEFAULT 'MENUNGGU_VALIDASI',
+                        `grandTotal` INTEGER NOT NULL DEFAULT 0,
+                        `itemsJson` TEXT NOT NULL DEFAULT '[]',
+                        `rejectionReason` TEXT NOT NULL DEFAULT '',
+                        `isEdited` INTEGER NOT NULL DEFAULT 0,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `hasProof` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        `pendingSync` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_queue_orders_queueDate_queueSeq` ON `queue_orders` (`queueDate`, `queueSeq`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_queue_orders_orderStatus` ON `queue_orders` (`orderStatus`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_queue_orders_updatedAtMs` ON `queue_orders` (`updatedAtMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notification_events_local` (
+                        `eventId` TEXT NOT NULL,
+                        `orderId` TEXT NOT NULL DEFAULT '',
+                        `eventType` TEXT NOT NULL DEFAULT 'NEW_ORDER',
+                        `title` TEXT NOT NULL DEFAULT '',
+                        `body` TEXT NOT NULL DEFAULT '',
+                        `createdAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`eventId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_events_local_orderId` ON `notification_events_local` (`orderId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_events_local_createdAtMs` ON `notification_events_local` (`createdAtMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reservations_local` (
+                        `id` TEXT NOT NULL,
+                        `tableCode` TEXT NOT NULL DEFAULT '',
+                        `reservedForMs` INTEGER NOT NULL DEFAULT 0,
+                        `guestCount` INTEGER NOT NULL DEFAULT 2,
+                        `customerName` TEXT NOT NULL DEFAULT '',
+                        `customerWhatsapp` TEXT NOT NULL DEFAULT '',
+                        `dpAmount` INTEGER NOT NULL DEFAULT 0,
+                        `dpMethod` TEXT NOT NULL DEFAULT 'TUNAI',
+                        `status` TEXT NOT NULL DEFAULT 'PENDING',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `convertedOrderId` TEXT NOT NULL DEFAULT '',
+                        `updatedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        `pendingSync` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reservations_local_status_reservedForMs` ON `reservations_local` (`status`, `reservedForMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reservations_local_tableCode` ON `reservations_local` (`tableCode`)")
+            }
+        }
+
         fun getInstance(context: Context): KasirDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -591,7 +670,8 @@ abstract class KasirDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
-                    MIGRATION_10_11
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 ).build().also { INSTANCE = it }
             }
         }

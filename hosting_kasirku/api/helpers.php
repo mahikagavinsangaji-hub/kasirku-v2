@@ -23,6 +23,147 @@ function kasirku_error(string $message, int $status = 400, string $code = 'ERROR
     ], $extra), $status);
 }
 
+function kasirku_is_placeholder_value(string $value): bool
+{
+    $trimmed = trim($value);
+    if ($trimmed === '') {
+        return true;
+    }
+    $upper = strtoupper($trimmed);
+    foreach (['ISI_', 'GANTI_', 'YOUR_', 'CHANGE_', 'MASUKKAN_'] as $prefix) {
+        if (str_starts_with($upper, $prefix)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function kasirku_load_config(string $apiDir): array
+{
+    $configPath = rtrim($apiDir, '/\\') . '/config.php';
+    if (!file_exists($configPath)) {
+        throw new RuntimeException('CONFIG_MISSING: File api/config.php belum ditemukan di server.');
+    }
+    $config = require $configPath;
+    if (!is_array($config)) {
+        throw new RuntimeException('CONFIG_INVALID: Format api/config.php harus mengembalikan array PHP.');
+    }
+
+    // 1. Kredensial bersama untuk seluruh versi (public_html/kasirku/config.local.php)
+    //    dipakai otomatis oleh folder v1/, v2/, maupun api/ agar upload ulang tidak menimpa setting hosting.
+    $sharedLocalConfigPath = dirname(rtrim($apiDir, '/\\')) . '/config.local.php';
+    if (file_exists($sharedLocalConfigPath)) {
+        $sharedLocal = require $sharedLocalConfigPath;
+        if (is_array($sharedLocal)) {
+            $config = array_replace_recursive($config, $sharedLocal);
+        }
+    }
+
+    // 2. Opsional: override khusus per versi (mis. v2/config.local.php atau api/config.local.php)
+    $localConfigPath = rtrim($apiDir, '/\\') . '/config.local.php';
+    if (file_exists($localConfigPath)) {
+        $local = require $localConfigPath;
+        if (is_array($local)) {
+            $config = array_replace_recursive($config, $local);
+        }
+    }
+
+    return $config;
+}
+
+function kasirku_pdo_create(array $config, string $host, int $port, string $socket): PDO
+{
+    $dbName = trim((string)($config['db_name'] ?? ''));
+    $dbCharset = trim((string)($config['db_charset'] ?? 'utf8mb4')) ?: 'utf8mb4';
+    $dbUser = (string)($config['db_user'] ?? '');
+    $dbPass = (string)($config['db_pass'] ?? '');
+
+    if ($socket !== '') {
+        $dsn = sprintf('mysql:unix_socket=%s;dbname=%s;charset=%s', $socket, $dbName, $dbCharset);
+    } else {
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $dbName, $dbCharset);
+    }
+
+    return new PDO($dsn, $dbUser, $dbPass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::ATTR_TIMEOUT => 5,
+    ]);
+}
+
+function kasirku_connect_pdo(array $config): PDO
+{
+    $dbName = trim((string)($config['db_name'] ?? ''));
+    $dbUser = trim((string)($config['db_user'] ?? ''));
+    $dbPass = (string)($config['db_pass'] ?? '');
+
+    if (kasirku_is_placeholder_value($dbName) || kasirku_is_placeholder_value($dbUser) || kasirku_is_placeholder_value($dbPass)) {
+        error_log('[kasirku][db] Kredensial MySQL di api/config.php masih kosong atau placeholder.');
+        throw new RuntimeException(
+            'DB_PLACEHOLDER: Koneksi database MySQL gagal. Nilai db_name, db_user, atau db_pass di api/config.php belum diisi.'
+        );
+    }
+
+    $host = trim((string)($config['db_host'] ?? 'localhost')) ?: 'localhost';
+    $port = max(1, (int)($config['db_port'] ?? 3306));
+    $socket = trim((string)($config['db_socket'] ?? ''));
+
+    $attempts = [[$host, $port, $socket]];
+    // Beberapa shared hosting menolak socket 'localhost' namun menerima TCP '127.0.0.1'
+    if ($socket === '' && strtolower($host) === 'localhost') {
+        $attempts[] = ['127.0.0.1', $port, ''];
+    }
+
+    $transientCodes = [1040, 1203, 2002, 2006, 2013];
+    $lastException = null;
+
+    foreach ($attempts as $idx => [$tryHost, $tryPort, $trySocket]) {
+        for ($retry = 0; $retry < 2; $retry++) {
+            try {
+                return kasirku_pdo_create($config, $tryHost, $tryPort, $trySocket);
+            } catch (PDOException $e) {
+                $lastException = $e;
+                $mysqlCode = (int)($e->errorInfo[1] ?? 0);
+                error_log(sprintf(
+                    '[kasirku][db] Attempt %d.%d failed (sqlstate=%s code=%d host=%s): %s',
+                    $idx + 1,
+                    $retry + 1,
+                    (string)$e->getCode(),
+                    $mysqlCode,
+                    $trySocket !== '' ? 'unix_socket' : "{$tryHost}:{$tryPort}",
+                    $e->getMessage()
+                ));
+
+                // Error autentikasi/database tidak ditemukan (1044/1045/1049) tidak perlu retry
+                if (in_array($mysqlCode, [1044, 1045, 1049], true)) {
+                    throw new RuntimeException(
+                        'DB_AUTH_OR_NAME: Koneksi database MySQL gagal. Periksa db_name, db_user, dan db_pass di api/config.php.',
+                        0,
+                        $e
+                    );
+                }
+
+                if ($retry === 0 && in_array($mysqlCode, $transientCodes, true)) {
+                    usleep(random_int(150000, 350000));
+                    continue;
+                }
+                break;
+            } catch (Throwable $e) {
+                $lastException = $e;
+                error_log('[kasirku][db] Unexpected connection error: ' . $e->getMessage());
+                break;
+            }
+        }
+    }
+
+    throw new RuntimeException(
+        'DB_CONNECTION_FAILED: Koneksi database MySQL gagal. Periksa pengaturan di api/config.php.',
+        0,
+        $lastException
+    );
+}
+
 function kasirku_now_ms(): int
 {
     return (int)floor(microtime(true) * 1000);
@@ -227,6 +368,10 @@ function kasirku_smtp_read_response($socket): string
         if (isset($line[3]) && $line[3] === ' ') {
             break;
         }
+        $meta = stream_get_meta_data($socket);
+        if (!empty($meta['timed_out'])) {
+            break;
+        }
     }
     return $response;
 }
@@ -265,12 +410,12 @@ function kasirku_send_email_smtp_attempt(
             'allow_self_signed' => false,
         ],
     ]);
-    $socket = @stream_socket_client($remote, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $context);
+    $socket = @stream_socket_client($remote, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context);
     if (!$socket) {
         $errorDetail = "Koneksi SMTP {$host}:{$port} gagal ({$errno}: {$errstr}).";
         return false;
     }
-    stream_set_timeout($socket, 15);
+    stream_set_timeout($socket, 10);
 
     try {
         $lastResp = '';
@@ -278,7 +423,9 @@ function kasirku_send_email_smtp_attempt(
             $errorDetail = "Banner SMTP tidak valid: {$lastResp}";
             return false;
         }
-        $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
+        $rawHttpHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        $hostNoPort = preg_replace('/:\d+$/', '', $rawHttpHost) ?? 'localhost';
+        $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', $hostNoPort) ?: 'localhost';
         if (!kasirku_smtp_command($socket, 'EHLO ' . $ehloHost, [250], $lastResp)) {
             $errorDetail = "EHLO ditolak: {$lastResp}";
             return false;
@@ -301,15 +448,26 @@ function kasirku_send_email_smtp_attempt(
                 return false;
             }
         }
-        if (!kasirku_smtp_command($socket, 'AUTH LOGIN', [334], $lastResp) ||
-            !kasirku_smtp_command($socket, base64_encode($user), [334], $lastResp) ||
-            !kasirku_smtp_command($socket, base64_encode($pass), [235], $lastResp)
-        ) {
+        $authOk = kasirku_smtp_command($socket, 'AUTH LOGIN', [334], $lastResp)
+            && kasirku_smtp_command($socket, base64_encode($user), [334], $lastResp)
+            && kasirku_smtp_command($socket, base64_encode($pass), [235], $lastResp);
+        if (!$authOk) {
+            // Fallback ke AUTH PLAIN untuk server Exim/cPanel/Brevo yang tidak memakai AUTH LOGIN
+            $plainToken = base64_encode("\0" . $user . "\0" . $pass);
+            $authOk = kasirku_smtp_command($socket, 'AUTH PLAIN ' . $plainToken, [235], $lastResp);
+        }
+        if (!$authOk) {
             $errorDetail = "Autentikasi SMTP gagal (periksa smtp_user / App Password): {$lastResp}";
             return false;
         }
-        if (!kasirku_smtp_command($socket, 'MAIL FROM:<' . $fromEmail . '>', [250], $lastResp) ||
-            !kasirku_smtp_command($socket, 'RCPT TO:<' . $toEmail . '>', [250, 251], $lastResp) ||
+        $cleanFrom = str_replace(["\r", "\n"], '', trim($fromEmail));
+        $cleanTo = str_replace(["\r", "\n"], '', trim($toEmail));
+        if (!filter_var($cleanFrom, FILTER_VALIDATE_EMAIL) || !filter_var($cleanTo, FILTER_VALIDATE_EMAIL)) {
+            $errorDetail = 'Alamat email pengirim atau penerima tidak valid.';
+            return false;
+        }
+        if (!kasirku_smtp_command($socket, 'MAIL FROM:<' . $cleanFrom . '>', [250], $lastResp) ||
+            !kasirku_smtp_command($socket, 'RCPT TO:<' . $cleanTo . '>', [250, 251], $lastResp) ||
             !kasirku_smtp_command($socket, 'DATA', [354], $lastResp)
         ) {
             $errorDetail = "Pengirim/penerima SMTP ditolak: {$lastResp}";
@@ -376,7 +534,7 @@ function kasirku_send_email_smtp(
     $fromEmail = trim((string)($config['mail_from_email'] ?? $user));
     $fromName = trim((string)($config['mail_from_name'] ?? 'Kasir KU'));
 
-    if ($host === '' || $user === '' || $pass === '' || str_starts_with($pass, 'ISI_')) {
+    if ($host === '' || $user === '' || kasirku_is_placeholder_value($pass)) {
         $errorDetail = 'smtp_pass di api/config.php masih kosong/placeholder (isi dengan App Password Google 16 karakter).';
         return false;
     }
@@ -385,8 +543,12 @@ function kasirku_send_email_smtp(
         return true;
     }
 
-    // Jika port 465 SSL diblokir firewall hosting, otomatis coba port 587 STARTTLS
-    if ($port === 465 && $enc === 'ssl' && str_starts_with($errorDetail, 'Koneksi SMTP')) {
+    // Jika port 465 SSL diblokir firewall atau negosiasi TLS gagal, otomatis coba port 587 STARTTLS
+    if ($port === 465 && $enc === 'ssl' && (
+        str_starts_with($errorDetail, 'Koneksi SMTP') ||
+        str_starts_with($errorDetail, 'Banner SMTP') ||
+        str_contains($errorDetail, 'Negosiasi TLS')
+    )) {
         $fallbackErr = '';
         if (kasirku_send_email_smtp_attempt($host, 587, 'tls', $user, $pass, $fromEmail, $fromName, $toEmail, $subject, $bodyText, $fallbackErr, $bodyHtml)) {
             return true;
@@ -394,6 +556,7 @@ function kasirku_send_email_smtp(
         $errorDetail .= ' | Fallback 587: ' . $fallbackErr;
     }
 
+    error_log('[kasirku][smtp] Send failed to ' . $toEmail . ': ' . $errorDetail);
     return false;
 }
 
@@ -404,15 +567,16 @@ function kasirku_send_email(array $config, string $toEmail, string $subject, str
     $smtpPass = trim((string)($config['smtp_pass'] ?? ''));
 
     if ($smtpHost !== '') {
-        if ($smtpUser === '' || $smtpPass === '' || str_starts_with($smtpPass, 'ISI_')) {
+        if ($smtpUser === '' || kasirku_is_placeholder_value($smtpPass)) {
             $errorDetail = 'SMTP diaktifkan di api/config.php tetapi smtp_pass belum diisi (gunakan App Password Google 16 karakter).';
+            error_log('[kasirku][smtp] ' . $errorDetail);
             return false;
         }
         return kasirku_send_email_smtp($config, $toEmail, $subject, $bodyText, $errorDetail, $bodyHtml);
     }
 
-    $fromEmail = (string)($config['mail_from_email'] ?? 'noreply@mahika.mitraweb.it');
-    $fromName = (string)($config['mail_from_name'] ?? 'Kasir KU');
+    $fromEmail = str_replace(["\r", "\n"], '', trim((string)($config['mail_from_email'] ?? 'noreply@mahika.mitraweb.it')));
+    $fromName = str_replace(["\r", "\n"], '', trim((string)($config['mail_from_name'] ?? 'Kasir KU')));
     $encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
     $hasHtml = trim($bodyHtml) !== '';
     $headers = [
@@ -421,9 +585,18 @@ function kasirku_send_email(array $config, string $toEmail, string $subject, str
         'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
         'Reply-To: ' . $fromEmail,
     ];
-    $ok = @mail($toEmail, '=?UTF-8?B?' . base64_encode($subject) . '?=', $hasHtml ? $bodyHtml : $bodyText, implode("\r\n", $headers));
+    $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
+    $body = $hasHtml ? $bodyHtml : $bodyText;
+    $extraParam = '';
+    if (filter_var($fromEmail, FILTER_VALIDATE_EMAIL) && preg_match('/^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/', $fromEmail)) {
+        $extraParam = '-f' . $fromEmail;
+    }
+    $ok = $extraParam !== ''
+        ? @mail($toEmail, $encodedSubject, $body, implode("\r\n", $headers), $extraParam)
+        : @mail($toEmail, $encodedSubject, $body, implode("\r\n", $headers));
     if (!$ok) {
         $errorDetail = 'Fungsi mail() PHP ditolak atau tidak aktif di server hosting.';
+        error_log('[kasirku][mail] ' . $errorDetail . ' to=' . $toEmail);
     }
     return $ok;
 }
@@ -567,11 +740,23 @@ function kasirku_create_and_send_otp(
         $expiresAtMs,
     ]);
 
+    $otpRowId = (int)$pdo->lastInsertId();
+
     $errorDetail = '';
     $sent = kasirku_send_otp_email($config, $email, $otp, $subject, $purposeDesc, $errorDetail);
     if (!$sent) {
+        if ($otpRowId > 0) {
+            try {
+                $pdo->prepare('DELETE FROM auth_otps WHERE id = ?')->execute([$otpRowId]);
+            } catch (Throwable $ignore) {
+                // Abaikan error pembersihan agar pesan utama tetap dikembalikan
+            }
+        }
+        $clientMsg = str_contains($errorDetail, 'api/config.php')
+            ? 'Server gagal mengirim email OTP. Pengaturan smtp_pass di api/config.php masih kosong atau belum valid.'
+            : 'Server gagal mengirim email OTP saat ini. Silakan periksa pengaturan SMTP di api/config.php atau coba lagi beberapa saat.';
         kasirku_error(
-            'Server gagal mengirim email OTP: ' . ($errorDetail !== '' ? $errorDetail : 'Periksa api/config.php.'),
+            $clientMsg,
             500,
             'OTP_EMAIL_FAILED'
         );

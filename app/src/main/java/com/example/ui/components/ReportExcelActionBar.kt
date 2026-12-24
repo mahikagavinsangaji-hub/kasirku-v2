@@ -3,15 +3,17 @@ package com.example.ui.components
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,11 +74,15 @@ fun ReportExcelActionBar(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .testTag("report_action_single_row_$tagKey"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
                 onClick = {
@@ -89,19 +96,19 @@ fun ReportExcelActionBar(
                 },
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, SlateBorder),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("report_template_$tagKey")
             ) {
-                Icon(Icons.Default.Download, contentDescription = "Unduh Template", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Download, contentDescription = "Unduh Template", modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Template",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -119,28 +126,23 @@ fun ReportExcelActionBar(
                 },
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = OnBrandWhite),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("report_export_$tagKey")
             ) {
-                Icon(Icons.Default.TableView, contentDescription = "Ekspor Excel XLSX", modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.TableView, contentDescription = "Ekspor Excel XLSX", modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Ekspor XLSX",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             OutlinedButton(
                 onClick = {
                     val rows = onBuildExportRows()
@@ -154,20 +156,20 @@ fun ReportExcelActionBar(
                 },
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("report_export_csv_$tagKey")
             ) {
-                Icon(Icons.Default.Description, contentDescription = "Ekspor CSV", tint = SuccessGreen, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Description, contentDescription = "Ekspor CSV", tint = SuccessGreen, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Ekspor CSV",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "CSV",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = SuccessGreen,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -176,30 +178,31 @@ fun ReportExcelActionBar(
                 onClick = { importLauncher.launch(REPORT_IMPORT_MIMES) },
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.5f)),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("report_import_$tagKey")
             ) {
-                Icon(Icons.Default.UploadFile, contentDescription = "Impor Excel atau CSV", tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.UploadFile, contentDescription = "Impor Excel atau CSV", tint = PrimaryBlue, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "Impor File",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "Impor",
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = PrimaryBlue,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         Text(
-            text = "Standar Ekonom Pro (.xlsx & .csv 10 kolom + KPI + Total) — siap diedit & Impor kembali.",
+            text = "Format Ekonom Pro (.xlsx & .csv) — geser ke samping jika layar sempit.",
             style = MaterialTheme.typography.labelSmall,
             color = SlateTextMuted,
-            maxLines = 2
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

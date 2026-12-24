@@ -15,6 +15,16 @@ function kasirku_handle_send_otp(PDO $pdo, array $config, array $body, bool $isR
         kasirku_error('Format email tidak valid.', 422, 'INVALID_EMAIL');
     }
 
+    kasirku_enforce_email_otp_limit($pdo, $email, 'send_otp', 6, 600, $config);
+
+    if (!$isResend) {
+        $chkStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? AND is_verified = 1 LIMIT 1');
+        $chkStmt->execute([$email]);
+        if ($chkStmt->fetch(PDO::FETCH_ASSOC)) {
+            kasirku_error('Email sudah terdaftar pada akun aktif. Silakan langsung login.', 409, 'DUPLICATE_ACCOUNT');
+        }
+    }
+
     kasirku_create_and_send_otp(
         $pdo,
         $config,
@@ -44,6 +54,8 @@ function kasirku_handle_verify_otp(PDO $pdo, array $config, array $body): never
         kasirku_error('Format email tidak valid.', 422, 'INVALID_EMAIL');
     }
 
+    kasirku_enforce_email_otp_limit($pdo, $email, 'verify_otp', 10, 600, $config);
+
     if (!kasirku_verify_otp_code($pdo, $email, $otp)) {
         kasirku_error('Kode OTP salah atau sudah kedaluwarsa.', 422, 'INVALID_OTP');
     }
@@ -53,6 +65,9 @@ function kasirku_handle_verify_otp(PDO $pdo, array $config, array $body): never
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($user) {
+        if (strtoupper((string)($user['status_akun'] ?? 'ACTIVE')) === 'BLOCKED') {
+            kasirku_error('Akun ini sedang diblokir oleh Admin/Pemilik toko.', 403, 'ACCOUNT_BLOCKED');
+        }
         $upd = $pdo->prepare('UPDATE users SET is_verified = 1, updated_at_ms = ? WHERE store_id = ? AND id = ?');
         $upd->execute([kasirku_now_ms(), $user['store_id'], $user['id']]);
         $user['is_verified'] = 1;
@@ -107,77 +122,90 @@ function kasirku_handle_register(PDO $pdo, array $config, array $body): never
 
     $requireOtp = !empty($config['require_otp_on_register']);
     $needsPendingVerification = false;
+
+    // Cek duplikat email & nomor HP secara terpisah SEBELUM mengonsumsi OTP agar OTP tidak hangus jika duplikat
+    $emailStmt = $pdo->prepare('SELECT * FROM users WHERE email = ? ORDER BY is_verified DESC, created_at DESC LIMIT 1');
+    $emailStmt->execute([$email]);
+    $emailExisting = $emailStmt->fetch(PDO::FETCH_ASSOC);
+
+    $phoneStmt = $pdo->prepare('SELECT * FROM users WHERE phone_normalized = ? ORDER BY is_verified DESC, created_at DESC LIMIT 1');
+    $phoneStmt->execute([$phone628]);
+    $phoneExisting = $phoneStmt->fetch(PDO::FETCH_ASSOC);
+
+    if ($phoneExisting && strtolower((string)$phoneExisting['email']) !== $email) {
+        kasirku_error('Nomor HP sudah terdaftar pada akun lain.', 409, 'DUPLICATE_ACCOUNT');
+    }
+    if ($emailExisting && ((int)$emailExisting['is_verified'] === 1 || !$requireOtp)) {
+        kasirku_error('Email atau Nomor HP sudah terdaftar pada akun lain.', 409, 'DUPLICATE_ACCOUNT');
+    }
+
     if ($requireOtp) {
         if ($otpCode !== '') {
+            kasirku_enforce_email_otp_limit($pdo, $email, 'verify_otp', 10, 600, $config);
             if (!kasirku_verify_otp_code($pdo, $email, $otpCode, ['register'])) {
                 kasirku_error('Kode OTP email tidak valid atau sudah kedaluwarsa.', 422, 'INVALID_OTP');
             }
         } else {
+            kasirku_enforce_email_otp_limit($pdo, $email, 'send_otp', 6, 600, $config);
             $needsPendingVerification = true;
         }
     }
 
-    $dupStmt = $pdo->prepare('SELECT * FROM users WHERE email = ? OR phone_normalized = ? LIMIT 1');
-    $dupStmt->execute([$email, $phone628]);
-    $existing = $dupStmt->fetch(PDO::FETCH_ASSOC);
-    if ($existing) {
-        // Jika akun sebelumnya masih belum terverifikasi OTP untuk email yang sama, izinkan kirim ulang OTP
-        if ($requireOtp && (int)$existing['is_verified'] === 0 && strtolower((string)$existing['email']) === $email) {
-            $nowMs = kasirku_now_ms();
-            $hashedPwd = password_hash($password, PASSWORD_BCRYPT);
-            $phone08 = kasirku_normalize_phone_08($phone628);
-            $pdo->prepare('UPDATE users SET nama = ?, password = ?, no_telepon = ?, phone_normalized = ?, active_device_phone = ?, updated_at_ms = ? WHERE store_id = ? AND id = ?')
-                ->execute([$name, $hashedPwd, $phone628, $phone628, $phone628, $nowMs, $existing['store_id'], $existing['id']]);
-            $pdo->prepare('UPDATE store_settings SET nama_warung = ?, no_telepon = ?, updated_at_ms = ? WHERE store_id = ? AND id = 1')
-                ->execute([$storeName !== '' ? $storeName : 'Kasir KU', $phone08 !== '' ? $phone08 : $phone628, $nowMs, $existing['store_id']]);
+    if ($emailExisting && $requireOtp && (int)$emailExisting['is_verified'] === 0) {
+        // Akun sebelumnya masih belum terverifikasi OTP untuk email yang sama dan nomor HP aman
+        $nowMs = kasirku_now_ms();
+        $hashedPwd = password_hash($password, PASSWORD_BCRYPT);
+        $phone08 = kasirku_normalize_phone_08($phone628);
+        $pdo->prepare('UPDATE users SET nama = ?, password = ?, no_telepon = ?, phone_normalized = ?, active_device_phone = ?, updated_at_ms = ? WHERE store_id = ? AND id = ?')
+            ->execute([$name, $hashedPwd, $phone628, $phone628, $phone628, $nowMs, $emailExisting['store_id'], $emailExisting['id']]);
+        $pdo->prepare('UPDATE store_settings SET nama_warung = ?, no_telepon = ?, updated_at_ms = ? WHERE store_id = ? AND id = 1')
+            ->execute([$storeName !== '' ? $storeName : 'Kasir KU', $phone08 !== '' ? $phone08 : $phone628, $nowMs, $emailExisting['store_id']]);
 
-            if ($needsPendingVerification) {
-                kasirku_create_and_send_otp(
-                    $pdo,
-                    $config,
-                    $email,
-                    $phone628,
-                    'register',
-                    'Kode Verifikasi OTP Kasir KU',
-                    'Berikut kode verifikasi OTP 6 digit untuk menyelesaikan pendaftaran akun Kasir KU Anda.'
-                );
-                $rollUrl = (string)($config['roll_info_url'] ?? 'https://mahika.mitraweb.it/serverol/');
-                $freshStmt = $pdo->prepare('SELECT * FROM users WHERE store_id = ? AND id = ? LIMIT 1');
-                $freshStmt->execute([$existing['store_id'], $existing['id']]);
-                $freshUser = $freshStmt->fetch(PDO::FETCH_ASSOC);
-                kasirku_json_response([
-                    'ok' => true,
-                    'token' => '',
-                    'email' => $email,
-                    'user' => kasirku_format_user_response($freshUser),
-                    'store_settings' => kasirku_fetch_store_settings($pdo, (string)$existing['store_id']),
-                    'requires_verification' => true,
-                    'is_verified' => false,
-                    'message' => "Kode OTP 6 digit telah dikirim ke email {$email}. Info selengkapnya mengenai Rol Kasir KU: {$rollUrl}",
-                ]);
-            }
-
-            $pdo->prepare('UPDATE users SET is_verified = 1, updated_at_ms = ? WHERE store_id = ? AND id = ?')
-                ->execute([$nowMs, $existing['store_id'], $existing['id']]);
+        if ($needsPendingVerification) {
+            kasirku_create_and_send_otp(
+                $pdo,
+                $config,
+                $email,
+                $phone628,
+                'register',
+                'Kode Verifikasi OTP Kasir KU',
+                'Berikut kode verifikasi OTP 6 digit untuk menyelesaikan pendaftaran akun Kasir KU Anda.'
+            );
+            $rollUrl = (string)($config['roll_info_url'] ?? 'https://mahika.mitraweb.it/serverol/');
             $freshStmt = $pdo->prepare('SELECT * FROM users WHERE store_id = ? AND id = ? LIMIT 1');
-            $freshStmt->execute([$existing['store_id'], $existing['id']]);
+            $freshStmt->execute([$emailExisting['store_id'], $emailExisting['id']]);
             $freshUser = $freshStmt->fetch(PDO::FETCH_ASSOC);
-            $token = kasirku_sign_token([
-                'uid' => $freshUser['id'],
-                'store_id' => $freshUser['store_id'],
-                'role' => $freshUser['role'],
-            ], $config);
             kasirku_json_response([
                 'ok' => true,
-                'token' => $token,
+                'token' => '',
+                'email' => $email,
                 'user' => kasirku_format_user_response($freshUser),
-                'store_settings' => kasirku_fetch_store_settings($pdo, (string)$freshUser['store_id']),
-                'requires_verification' => false,
-                'is_verified' => true,
-                'message' => 'Pendaftaran & verifikasi OTP berhasil.',
+                'store_settings' => kasirku_fetch_store_settings($pdo, (string)$emailExisting['store_id']),
+                'requires_verification' => true,
+                'is_verified' => false,
+                'message' => "Kode OTP 6 digit telah dikirim ke email {$email}. Info selengkapnya mengenai Rol Kasir KU: {$rollUrl}",
             ]);
         }
-        kasirku_error('Email atau Nomor HP sudah terdaftar pada akun lain.', 409, 'DUPLICATE_ACCOUNT');
+
+        $pdo->prepare('UPDATE users SET is_verified = 1, updated_at_ms = ? WHERE store_id = ? AND id = ?')
+            ->execute([$nowMs, $emailExisting['store_id'], $emailExisting['id']]);
+        $freshStmt = $pdo->prepare('SELECT * FROM users WHERE store_id = ? AND id = ? LIMIT 1');
+        $freshStmt->execute([$emailExisting['store_id'], $emailExisting['id']]);
+        $freshUser = $freshStmt->fetch(PDO::FETCH_ASSOC);
+        $token = kasirku_sign_token([
+            'uid' => $freshUser['id'],
+            'store_id' => $freshUser['store_id'],
+            'role' => $freshUser['role'],
+        ], $config);
+        kasirku_json_response([
+            'ok' => true,
+            'token' => $token,
+            'user' => kasirku_format_user_response($freshUser),
+            'store_settings' => kasirku_fetch_store_settings($pdo, (string)$freshUser['store_id']),
+            'requires_verification' => false,
+            'is_verified' => true,
+            'message' => 'Pendaftaran & verifikasi OTP berhasil.',
+        ]);
     }
 
     $storeId = 'STR-' . strtoupper(bin2hex(random_bytes(6)));
@@ -226,11 +254,22 @@ function kasirku_handle_register(PDO $pdo, array $config, array $body): never
         ]);
 
         $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $mysqlCode = (int)($e->errorInfo[1] ?? 0);
+        if ((string)$e->getCode() === '23000' || $mysqlCode === 1062) {
+            kasirku_error('Email atau Nomor HP sudah terdaftar pada akun lain.', 409, 'DUPLICATE_ACCOUNT');
+        }
+        error_log('[kasirku][register] DB error: ' . $e->getMessage());
+        kasirku_error('Gagal mendaftarkan akun saat ini. Silakan coba lagi.', 500, 'REGISTER_ERROR');
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        kasirku_error('Gagal mendaftarkan akun: ' . $e->getMessage(), 500, 'REGISTER_ERROR');
+        error_log('[kasirku][register] Unexpected error: ' . $e->getMessage());
+        kasirku_error('Gagal mendaftarkan akun saat ini. Silakan coba lagi.', 500, 'REGISTER_ERROR');
     }
 
     $userStmt = $pdo->prepare('SELECT * FROM users WHERE store_id = ? AND id = ? LIMIT 1');
@@ -317,13 +356,23 @@ function kasirku_handle_login(PDO $pdo, array $config, array $body): never
     $identLower = strtolower($identifier);
     $identPhone = kasirku_normalize_phone_628($identifier);
 
-    $stmt = $pdo->prepare(
-        'SELECT * FROM users
-         WHERE LOWER(email) = ? OR LOWER(username) = ? OR no_telepon = ? OR (? <> "" AND phone_normalized = ?)
-         ORDER BY CASE WHEN LOWER(role) IN ("admin", "owner") THEN 0 ELSE 1 END, created_at ASC
-         LIMIT 5'
-    );
-    $stmt->execute([$identLower, $identLower, $identifier, $identPhone, $identPhone]);
+    if ($identPhone !== '') {
+        $stmt = $pdo->prepare(
+            'SELECT * FROM users
+             WHERE email = ? OR username = ? OR no_telepon = ? OR phone_normalized = ?
+             ORDER BY CASE WHEN role IN ("Admin", "Owner", "admin", "owner") THEN 0 ELSE 1 END, created_at ASC
+             LIMIT 5'
+        );
+        $stmt->execute([$identLower, $identLower, $identifier, $identPhone]);
+    } else {
+        $stmt = $pdo->prepare(
+            'SELECT * FROM users
+             WHERE email = ? OR username = ? OR no_telepon = ?
+             ORDER BY CASE WHEN role IN ("Admin", "Owner", "admin", "owner") THEN 0 ELSE 1 END, created_at ASC
+             LIMIT 5'
+        );
+        $stmt->execute([$identLower, $identLower, $identifier]);
+    }
     $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     $matched = null;
@@ -419,7 +468,7 @@ function kasirku_handle_device_bind_login(PDO $pdo, array $config, array $body):
         $stmt = $pdo->prepare('SELECT * FROM users WHERE token_kasir = ? LIMIT 1');
         $stmt->execute([$tokenKasir]);
     } else {
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1');
         $stmt->execute([strtolower($username), $cashierEmail]);
     }
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -515,7 +564,9 @@ function kasirku_handle_forgot_credentials(PDO $pdo, array $config, array $body)
         kasirku_error('Format email tidak valid.', 422, 'INVALID_EMAIL');
     }
 
-    $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1');
+    kasirku_enforce_email_otp_limit($pdo, $email, 'forgot', 5, 600, $config);
+
+    $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$user) {
@@ -523,22 +574,26 @@ function kasirku_handle_forgot_credentials(PDO $pdo, array $config, array $body)
     }
 
     $tempPassword = strtoupper(bin2hex(random_bytes(4)));
-    $upd = $pdo->prepare('UPDATE users SET password = ?, updated_at_ms = ? WHERE store_id = ? AND id = ?');
-    $upd->execute([password_hash($tempPassword, PASSWORD_BCRYPT), kasirku_now_ms(), $user['store_id'], $user['id']]);
-
     $mailBody = "Halo {$user['nama']},\r\n\r\n"
         . "Informasi akun Kasir KU Anda:\r\n"
         . "Username: {$user['username']}\r\n"
         . "Nomor HP: {$user['no_telepon']}\r\n"
         . "Kata sandi sementara baru: {$tempPassword}\r\n\r\n"
         . "Silakan login lalu segera ganti kata sandi Anda di Pengaturan Akun.\r\n";
-    if (!kasirku_send_email($config, $email, 'Pemulihan Akun Kasir KU', $mailBody)) {
+
+    // Kirim email terlebih dahulu agar kata sandi lama tidak terkunci jika pengiriman SMTP gagal
+    $mailErr = '';
+    if (!kasirku_send_email($config, $email, 'Pemulihan Akun Kasir KU', $mailBody, $mailErr)) {
+        error_log('[kasirku][forgot] Email failed: ' . $mailErr);
         kasirku_error(
             'Gagal mengirim email pemulihan akun. Periksa pengaturan SMTP/mail di api/config.php.',
             500,
             'RECOVERY_EMAIL_FAILED'
         );
     }
+
+    $upd = $pdo->prepare('UPDATE users SET password = ?, updated_at_ms = ? WHERE store_id = ? AND id = ?');
+    $upd->execute([password_hash($tempPassword, PASSWORD_BCRYPT), kasirku_now_ms(), $user['store_id'], $user['id']]);
 
     kasirku_json_response([
         'ok' => true,
@@ -554,6 +609,8 @@ function kasirku_handle_request_phone_change_otp(PDO $pdo, array $config, array 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $newPhone === '') {
         kasirku_error('Email dan nomor HP baru (format Indonesia) wajib valid.', 422, 'INVALID_INPUT');
     }
+
+    kasirku_enforce_email_otp_limit($pdo, $email, 'send_otp', 6, 600, $config);
 
     kasirku_create_and_send_otp(
         $pdo,
@@ -579,6 +636,8 @@ function kasirku_handle_verify_phone_change_otp(PDO $pdo, array $config, array $
     $newPhone = kasirku_normalize_phone_628((string)($body['new_phone'] ?? ''));
     $otp = (string)($body['otp_code'] ?? '');
     $deviceLabel = trim((string)($body['device_label'] ?? 'Perangkat Utama'));
+
+    kasirku_enforce_email_otp_limit($pdo, $email, 'verify_otp', 10, 600, $config);
 
     if ($newPhone === '' || !kasirku_verify_otp_code($pdo, $email, $otp, ['phone_change'])) {
         kasirku_error('Kode OTP salah, kedaluwarsa, atau nomor HP tidak valid.', 422, 'INVALID_OTP');
@@ -624,6 +683,8 @@ function kasirku_handle_request_account_reset_otp(PDO $pdo, array $config, array
         kasirku_error('Email akun tidak valid.', 422, 'INVALID_EMAIL');
     }
 
+    kasirku_enforce_email_otp_limit($pdo, $email, 'send_otp', 6, 600, $config);
+
     kasirku_create_and_send_otp(
         $pdo,
         $config,
@@ -647,6 +708,8 @@ function kasirku_handle_verify_account_reset_otp(PDO $pdo, array $config, array 
     kasirku_require_admin($user);
     $email = kasirku_normalize_email((string)($body['email'] ?? $user['email']));
     $otp = (string)($body['otp_code'] ?? '');
+
+    kasirku_enforce_email_otp_limit($pdo, $email, 'verify_otp', 10, 600, $config);
 
     if (!kasirku_verify_otp_code($pdo, $email, $otp, ['account_reset'])) {
         kasirku_error('Kode OTP reset akun salah atau sudah kedaluwarsa.', 422, 'INVALID_OTP');
@@ -672,7 +735,8 @@ function kasirku_handle_verify_account_reset_otp(PDO $pdo, array $config, array 
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        kasirku_error('Gagal mereset akun: ' . $e->getMessage(), 500, 'RESET_ERROR');
+        error_log('[kasirku][reset] Failed store=' . $storeId . ': ' . $e->getMessage());
+        kasirku_error('Gagal mereset akun saat ini. Silakan coba lagi.', 500, 'RESET_ERROR');
     }
 
     kasirku_json_response([
@@ -692,7 +756,9 @@ function kasirku_handle_device_request_transfer(PDO $pdo, array $config, array $
         kasirku_error('Email kasir dan nomor HP baru wajib valid.', 422, 'INVALID_INPUT');
     }
 
-    $uStmt = $pdo->prepare('SELECT store_id, active_device_phone FROM users WHERE LOWER(email) = ? LIMIT 1');
+    kasirku_enforce_email_otp_limit($pdo, $email, 'send_otp', 6, 600, $config);
+
+    $uStmt = $pdo->prepare('SELECT store_id, active_device_phone FROM users WHERE email = ? LIMIT 1');
     $uStmt->execute([$email]);
     $u = $uStmt->fetch(PDO::FETCH_ASSOC);
     if (!$u) {
@@ -700,6 +766,17 @@ function kasirku_handle_device_request_transfer(PDO $pdo, array $config, array $
     }
 
     $storeId = (string)$u['store_id'];
+    // Kirim OTP terlebih dahulu agar kegagalan SMTP tidak meninggalkan request PENDING menggantung
+    kasirku_create_and_send_otp(
+        $pdo,
+        $config,
+        $email,
+        $reqPhone,
+        'device_transfer',
+        'OTP Pindah Perangkat Kasir KU',
+        "Gunakan kode OTP ini untuk memindahkan perangkat kasir ke {$label} ({$reqPhone})."
+    );
+
     $nowMs = kasirku_now_ms();
     $ins = $pdo->prepare(
         'INSERT INTO device_transfer_requests (id, store_id, cashier_email, old_device_phone, requested_device_phone, device_label, reason, status, created_at_ms)
@@ -715,16 +792,6 @@ function kasirku_handle_device_request_transfer(PDO $pdo, array $config, array $
         $reason,
         $nowMs,
     ]);
-
-    kasirku_create_and_send_otp(
-        $pdo,
-        $config,
-        $email,
-        $reqPhone,
-        'device_transfer',
-        'OTP Pindah Perangkat Kasir KU',
-        "Gunakan kode OTP ini untuk memindahkan perangkat kasir ke {$label} ({$reqPhone})."
-    );
 
     kasirku_audit_log($pdo, $storeId, 'TRANSFER_REQUESTED', $email, $reqPhone, (string)($u['active_device_phone'] ?? ''), $email, 'PENDING', $reason);
 
@@ -742,11 +809,13 @@ function kasirku_handle_device_verify_transfer_otp(PDO $pdo, array $config, arra
     $label = trim((string)($body['device_label'] ?? 'Perangkat Kasir'));
     $otp = (string)($body['otp_code'] ?? '');
 
+    kasirku_enforce_email_otp_limit($pdo, $email, 'verify_otp', 10, 600, $config);
+
     if ($newPhone === '' || !kasirku_verify_otp_code($pdo, $email, $otp, ['device_transfer'])) {
         kasirku_error('Kode OTP tidak valid atau sudah kedaluwarsa.', 422, 'INVALID_OTP');
     }
 
-    $uStmt = $pdo->prepare('SELECT id, store_id, active_device_phone FROM users WHERE LOWER(email) = ? LIMIT 1');
+    $uStmt = $pdo->prepare('SELECT id, store_id, active_device_phone FROM users WHERE email = ? LIMIT 1');
     $uStmt->execute([$email]);
     $u = $uStmt->fetch(PDO::FETCH_ASSOC);
     if (!$u) {
@@ -812,7 +881,7 @@ function kasirku_handle_admin_device_unbind(PDO $pdo, array $config, array $body
 
     if ($email !== '') {
         $pdo->prepare('DELETE FROM cashier_devices WHERE store_id = ? AND bound_email = ?')->execute([$storeId, $email]);
-        $pdo->prepare('UPDATE users SET active_device_phone = "", updated_at_ms = ? WHERE store_id = ? AND LOWER(email) = ?')->execute([kasirku_now_ms(), $storeId, $email]);
+        $pdo->prepare('UPDATE users SET active_device_phone = "", updated_at_ms = ? WHERE store_id = ? AND email = ?')->execute([kasirku_now_ms(), $storeId, $email]);
     } elseif ($phone !== '') {
         $pdo->prepare('DELETE FROM cashier_devices WHERE store_id = ? AND device_phone = ?')->execute([$storeId, $phone]);
         $pdo->prepare('UPDATE users SET active_device_phone = "", updated_at_ms = ? WHERE store_id = ? AND active_device_phone = ?')->execute([kasirku_now_ms(), $storeId, $phone]);
@@ -835,7 +904,7 @@ function kasirku_handle_admin_device_transfer(PDO $pdo, array $config, array $bo
     }
 
     $nowMs = kasirku_now_ms();
-    $pdo->prepare('UPDATE users SET active_device_phone = ?, updated_at_ms = ? WHERE store_id = ? AND LOWER(email) = ?')
+    $pdo->prepare('UPDATE users SET active_device_phone = ?, updated_at_ms = ? WHERE store_id = ? AND email = ?')
         ->execute([$newPhone, $nowMs, $storeId, $email]);
     $pdo->prepare(
         'INSERT INTO cashier_devices (store_id, device_phone, device_label, status_device, bound_email, bound_at, last_seen)
@@ -864,7 +933,7 @@ function kasirku_handle_admin_device_block(PDO $pdo, array $config, array $body)
             ->execute([$statusVal, $nowMs, $storeId, $userId]);
     }
     if ($email !== '') {
-        $pdo->prepare('UPDATE users SET status_akun = ?, updated_at_ms = ? WHERE store_id = ? AND LOWER(email) = ?')
+        $pdo->prepare('UPDATE users SET status_akun = ?, updated_at_ms = ? WHERE store_id = ? AND email = ?')
             ->execute([$statusVal, $nowMs, $storeId, $email]);
         $pdo->prepare('UPDATE cashier_devices SET status_device = ? WHERE store_id = ? AND bound_email = ?')
             ->execute([$statusVal, $storeId, $email]);

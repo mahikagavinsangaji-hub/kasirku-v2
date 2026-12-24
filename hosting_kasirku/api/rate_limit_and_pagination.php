@@ -40,10 +40,11 @@ function kasirku_rate_limit_policy(
         str_contains($normalized, '/device/request-transfer')
     ) {
         $group = 'auth_otp';
-        $defaultPolicy = [$group, $isAuthenticatedStore ? 15 : 10, 120];
+        // Longgar untuk pendaftaran massal / Wi-Fi bersama; proteksi anti-spam dikunci per-email di auth_routes.php
+        $defaultPolicy = [$group, 120, 120];
     } elseif (str_contains($normalized, '/auth/') || str_contains($normalized, '/device/') || str_contains($normalized, '/admin/')) {
         $group = 'auth_login';
-        $defaultPolicy = [$group, $isAuthenticatedStore ? 60 : 45, 60];
+        $defaultPolicy = [$group, 180, 60];
     } elseif (str_contains($normalized, '/storage/upload')) {
         $group = 'storage_upload';
         $defaultPolicy = [$group, $isAuthenticatedStore ? 90 : 60, 60];
@@ -97,6 +98,12 @@ function kasirku_enforce_rate_limit(
     try {
         $pdo->beginTransaction();
 
+        // Race-safe bucket initialization untuk lonjakan pendaftaran massal bersamaan
+        $initStmt = $pdo->prepare(
+            'INSERT IGNORE INTO api_rate_limits (bucket_key, window_start_sec, hit_count, blocked_until_sec) VALUES (?, ?, 0, 0)'
+        );
+        $initStmt->execute([$bucketKey, $now]);
+
         $selectStmt = $pdo->prepare(
             'SELECT window_start_sec, hit_count, blocked_until_sec FROM api_rate_limits WHERE bucket_key = ? FOR UPDATE'
         );
@@ -104,14 +111,7 @@ function kasirku_enforce_rate_limit(
         $row = $selectStmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$row) {
-            $insertStmt = $pdo->prepare(
-                'INSERT INTO api_rate_limits (bucket_key, window_start_sec, hit_count, blocked_until_sec) VALUES (?, ?, 1, 0)'
-            );
-            $insertStmt->execute([$bucketKey, $now]);
             $pdo->commit();
-            header('X-RateLimit-Limit: ' . $maxHits);
-            header('X-RateLimit-Remaining: ' . max(0, $maxHits - 1));
-            header('X-RateLimit-Scope: ' . ($isAuthStore ? 'store' : 'ip'));
             return;
         }
 
@@ -153,8 +153,8 @@ function kasirku_enforce_rate_limit(
         header('X-RateLimit-Remaining: ' . max(0, $maxHits - $hitCount));
         header('X-RateLimit-Scope: ' . ($isAuthStore ? 'store' : 'ip'));
 
-        // Lightweight opportunistic fallback cleanup (0.5% chance) if external cron has not been scheduled yet.
-        if (random_int(1, 200) === 1) {
+        // Pembersihan ringan (0.2% peluang) agar tidak membebani lonjakan registrasi
+        if (random_int(1, 500) === 1) {
             $cutoffSec = $now - max(300, (int)($config['rate_limit_retention_seconds'] ?? 3600));
             $trimStmt = $pdo->prepare(
                 'DELETE FROM api_rate_limits WHERE blocked_until_sec <= ? AND window_start_sec < ? LIMIT 250'
@@ -166,6 +166,90 @@ function kasirku_enforce_rate_limit(
             $pdo->rollBack();
         }
         // Fail open only if rate_limit table has not been migrated yet; never crash legitimate traffic.
+    }
+}
+
+/**
+ * Per-email atomic rate limiter for OTP send/verify and password recovery.
+ * Protects individual mailboxes from spam/brute-force without blocking mass registration on shared Wi-Fi/CGNAT.
+ */
+function kasirku_enforce_email_otp_limit(
+    PDO $pdo,
+    string $email,
+    string $purpose,
+    int $defaultMaxHits,
+    int $defaultWindowSec,
+    array $config = []
+): void {
+    $cleanEmail = strtolower(trim($email));
+    if ($cleanEmail === '') {
+        return;
+    }
+
+    $overrideKey = 'email_' . $purpose;
+    $override = $config['rate_limits'][$overrideKey] ?? null;
+    $maxHits = is_array($override) ? max(1, (int)($override['max'] ?? $defaultMaxHits)) : $defaultMaxHits;
+    $windowSec = is_array($override) ? max(30, (int)($override['window'] ?? $defaultWindowSec)) : $defaultWindowSec;
+
+    $bucketKey = substr('email:' . $purpose . ':' . sha1($cleanEmail), 0, 160);
+    $now = time();
+
+    try {
+        $pdo->beginTransaction();
+
+        $initStmt = $pdo->prepare(
+            'INSERT IGNORE INTO api_rate_limits (bucket_key, window_start_sec, hit_count, blocked_until_sec) VALUES (?, ?, 0, 0)'
+        );
+        $initStmt->execute([$bucketKey, $now]);
+
+        $selectStmt = $pdo->prepare(
+            'SELECT window_start_sec, hit_count, blocked_until_sec FROM api_rate_limits WHERE bucket_key = ? FOR UPDATE'
+        );
+        $selectStmt->execute([$bucketKey]);
+        $row = $selectStmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!$row) {
+            $pdo->commit();
+            return;
+        }
+
+        $windowStart = (int)$row['window_start_sec'];
+        $hitCount = (int)$row['hit_count'];
+        $blockedUntil = (int)$row['blocked_until_sec'];
+
+        if ($blockedUntil > $now) {
+            $retryAfter = max(1, $blockedUntil - $now);
+            $pdo->commit();
+            kasirku_send_rate_limit_response($retryAfter, $maxHits);
+        }
+
+        if (($now - $windowStart) >= $windowSec) {
+            $windowStart = $now;
+            $hitCount = 1;
+            $blockedUntil = 0;
+        } else {
+            $hitCount++;
+            if ($hitCount > $maxHits) {
+                $retryAfter = max(1, ($windowStart + $windowSec) - $now);
+                $blockedUntil = $now + $retryAfter;
+                $blockStmt = $pdo->prepare(
+                    'UPDATE api_rate_limits SET hit_count = ?, blocked_until_sec = ? WHERE bucket_key = ?'
+                );
+                $blockStmt->execute([$hitCount, $blockedUntil, $bucketKey]);
+                $pdo->commit();
+                kasirku_send_rate_limit_response($retryAfter, $maxHits);
+            }
+        }
+
+        $updateStmt = $pdo->prepare(
+            'UPDATE api_rate_limits SET window_start_sec = ?, hit_count = ?, blocked_until_sec = ? WHERE bucket_key = ?'
+        );
+        $updateStmt->execute([$windowStart, $hitCount, $blockedUntil, $bucketKey]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
     }
 }
 
@@ -233,6 +317,8 @@ function kasirku_send_rate_limit_response(int $retryAfterSec, int $limit): never
 {
     http_response_code(429);
     header('Content-Type: application/json; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
     header('Retry-After: ' . $retryAfterSec);
     header('X-RateLimit-Limit: ' . $limit);
     header('X-RateLimit-Remaining: 0');

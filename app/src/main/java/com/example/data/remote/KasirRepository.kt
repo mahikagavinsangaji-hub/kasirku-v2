@@ -2563,7 +2563,7 @@ class KasirRepository(
             if (deductStock && items.isNotEmpty()) {
                 val currentProducts = dao.getProductsOnce().associateBy { it.id }
                 items.forEach { item ->
-                    val existing = currentProducts[item.productId]
+                    val existing = currentProducts[item.productId.substringBefore("::VAR::")]
                     if (existing != null && existing.stok >= 0) {
                         val newStock = (existing.stok - item.qty).coerceAtLeast(0)
                         dao.updateProductStock(
@@ -3193,7 +3193,7 @@ class KasirRepository(
             var restoredUnits = 0
             validReturned.forEach { retItem ->
                 if (retItem.restoreStock) {
-                    val prod = dao.getProductById(retItem.productId)
+                    val prod = dao.getProductById(retItem.productId.substringBefore("::VAR::"))
                     if (prod != null && prod.stok >= 0) {
                         val newStock = prod.stok + retItem.qty
                         dao.updateProductStock(
@@ -3228,7 +3228,7 @@ class KasirRepository(
 
             // 2. Deduct stock for exchange replacement items
             validExchange.forEach { exItem ->
-                val prod = dao.getProductById(exItem.productId)
+                val prod = dao.getProductById(exItem.productId.substringBefore("::VAR::"))
                 if (prod != null && prod.stok >= 0) {
                     val newStock = (prod.stok - exItem.qty).coerceAtLeast(0)
                     dao.updateProductStock(

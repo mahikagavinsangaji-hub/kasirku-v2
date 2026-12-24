@@ -230,11 +230,20 @@ object PdfExporter {
             val ruleThin = Paint().apply { color = Color.parseColor("#CBD5E1"); strokeWidth = 0.55f }
 
             fun drawFooter() {
+                val footerRuleY = LANDSCAPE_HEIGHT - 24f
+                canvas.drawLine(LANDSCAPE_MARGIN, footerRuleY, contentRight, footerRuleY, ruleThin)
                 canvas.drawText(
                     "${document.namaUsaha} • ${document.judulLaporan} • Halaman $pageNum • ${document.periodeCetak}",
                     LANDSCAPE_MARGIN,
-                    LANDSCAPE_HEIGHT - 14f,
+                    LANDSCAPE_HEIGHT - 12f,
                     subPaint
+                )
+                val stampPaint = Paint(subPaint).apply { textAlign = Paint.Align.RIGHT }
+                canvas.drawText(
+                    "Format A4 • Kasir KU",
+                    contentRight,
+                    LANDSCAPE_HEIGHT - 12f,
+                    stampPaint
                 )
             }
 

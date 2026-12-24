@@ -54,4 +54,22 @@ Agar tabel `api_rate_limits` dan `auth_otps` tetap ringan:
 Buka browser atau `curl` ke:
 `https://mahika.mitraweb.it/kasirku/api/health`
 
-Jika berhasil, server akan menampilkan JSON berisi `"ok": true`, `"status": "healthy"`, dan `"cs_whatsapp": "628..."`.
+Jika berhasil, server akan menampilkan JSON berisi:
+- `"ok": true` dan `"status": "healthy"`
+- `"db_connected": true` (koneksi MySQL berhasil)
+- `"tables_ready": true` (tabel utama `schema.sql` sudah tersedia)
+- `"mail_configured": true` (pengaturan SMTP/email sudah terisi)
+- `"jwt_configured": true` (`jwt_secret` sudah diganti dari placeholder)
+- `"cs_whatsapp": "628..."`
+
+### Catatan Update File (Jangan Timpa `api/config.php`)
+Saat memperbarui backend tanpa menghapus pengaturan aktif:
+- Upload ulang file di `api/`: `index.php`, `helpers.php`, `auth_routes.php`, `rate_limit_and_pagination.php`, `sync_routes.php`, `cron_cleanup.php`, dan `.htaccess`.
+- **Jangan menimpa** `api/config.php` yang sudah terisi kredensial di hosting (atau pindahkan kredensial Anda ke `api/config.local.php` yang otomatis diprioritaskan server).
+
+### 6. Cara Update Hosting Tanpa Mengganggu Pengguna (Mode Pemeliharaan)
+1. **Buat file kosong** bernama `maintenance.flag` di dalam folder `public_html/kasirku/api/`.
+   - Saat file ini ada, aplikasi pengguna otomatis menerima pesan rapi bahwa server sedang diperbarui sebentar. Transaksi kasir tetap bisa berjalan offline di HP dan tersinkron otomatis nanti.
+2. **Upload file PHP terbaru** (jangan menimpa `config.php` / `config.local.php`).
+3. **Buka** `https://mahika.mitraweb.it/kasirku/api/health` di browser. Pastikan `"db_connected": true`, `"tables_ready": true`, `"mail_configured": true`, dan `"jwt_configured": true`.
+4. **Hapus file** `maintenance.flag` agar seluruh pengguna langsung tersinkron kembali.

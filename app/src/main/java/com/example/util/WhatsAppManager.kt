@@ -15,6 +15,8 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.R
+import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.ReceiptExtraSettings
 import com.example.domain.model.RECEIPT_PROMO_FOOTER
 import com.example.domain.model.StoreSettings
 import com.example.domain.model.TransactionRecord
@@ -85,9 +87,17 @@ object WhatsAppManager {
         }
     }
 
-    fun buildReceiptText(transaction: TransactionRecord, settings: StoreSettings): String {
+    fun buildReceiptText(
+        transaction: TransactionRecord,
+        settings: StoreSettings,
+        extraSettings: ReceiptExtraSettings = ReceiptExtraSettings(),
+        activeBankLines: List<String> = emptyList()
+    ): String {
         val sb = StringBuilder()
         sb.appendLine("*${settings.namaWarung.ifBlank { "KASIR KU" }}*")
+        if (extraSettings.headerSubtitle.isNotBlank()) {
+            sb.appendLine(extraSettings.headerSubtitle)
+        }
         if (settings.tampilAlamat && settings.alamat.isNotBlank()) {
             sb.appendLine(settings.alamat)
         }
@@ -102,13 +112,19 @@ object WhatsAppManager {
         if (customer.isNotBlank()) {
             sb.appendLine("Pelanggan: $customer")
         }
+        val customerPhone = transaction.parseCustomerPhone()
+        if (extraSettings.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
+            sb.appendLine("No. WA  : $customerPhone")
+        }
         val customerNote = transaction.parseCustomerNote()
         if (customerNote.isNotBlank()) {
             sb.appendLine("Ket     : $customerNote")
         }
         val specialLabel = transaction.parseSpecialPriceLabel()
-        if (specialLabel.isNotBlank() || transaction.metodePesanan.startsWith("Harga Khusus", ignoreCase = true)) {
-            sb.appendLine("Mode    : ${transaction.metodePesanan}")
+        if (extraSettings.tampilModeLayanan &&
+            (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
+        ) {
+            sb.appendLine("Layanan : ${transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" }}")
         }
         sb.appendLine("Status  : ${transaction.status}")
         sb.appendLine("--------------------------------")
@@ -169,6 +185,12 @@ object WhatsAppManager {
             val parsedItems = transaction.parseItems()
             parsedItems.forEach { item ->
                 sb.appendLine("• ${item.namaProduk}")
+                if (extraSettings.tampilCatatanItem &&
+                    item.catatanKhusus.isNotBlank() &&
+                    item.catatanKhusus != "Produk Custom"
+                ) {
+                    sb.appendLine("  _Catatan: ${item.catatanKhusus}_")
+                }
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                     sb.appendLine("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)} = ${Formatters.rupiah(item.hargaAsli * item.qty)}")
                     sb.appendLine("  Diskon (-${Formatters.rupiah(item.diskonPerUnit)}/ut) = -${Formatters.rupiah(item.diskonSubtotal)}")
@@ -208,7 +230,15 @@ object WhatsAppManager {
                 }
             }
         }
-        if (ptsEarned > 0 || tierName.isNotBlank()) {
+        if (extraSettings.tampilInfoNonTunai &&
+            transaction.metodeBayar.contains("Non-Tunai", ignoreCase = true) &&
+            activeBankLines.isNotEmpty()
+        ) {
+            sb.appendLine("--------------------------------")
+            sb.appendLine("Info Transfer Non-Tunai:")
+            activeBankLines.forEach { sb.appendLine("• $it") }
+        }
+        if (extraSettings.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) {
             sb.appendLine("--------------------------------")
             val loyaltyTxt = buildString {
                 if (tierName.isNotBlank()) append("Member: $tierName")
@@ -223,8 +253,10 @@ object WhatsAppManager {
         if (settings.catatanStruk.isNotBlank()) {
             sb.appendLine("_${settings.catatanStruk}_")
         }
-        sb.append(RECEIPT_PROMO_FOOTER)
-        return sb.toString()
+        if (extraSettings.tampilFooterPromo) {
+            sb.append(RECEIPT_PROMO_FOOTER)
+        }
+        return sb.toString().trimEnd()
     }
 
     fun sendReceiptText(
@@ -234,7 +266,12 @@ object WhatsAppManager {
         customerPhone: String,
         preferBusiness: Boolean = settings.waPreferBusiness
     ): Result<String> = runCatching {
-        val text = buildReceiptText(transaction, settings)
+        val extra = LocalPosExtrasStore.getReceiptExtraSettings(context)
+        val banks = LocalPosExtrasStore.getPaymentQrConfig(context)
+            .bankAccounts
+            .filter { it.isActive }
+            .map { "${it.bankName} ${it.accountNumber} a.n. ${it.accountHolder}" }
+        val text = buildReceiptText(transaction, settings, extra, banks)
         val normalized = normalizePhoneNumber(customerPhone)
         val targetPkg = resolvePreferredPackage(context, preferBusiness)
 
@@ -424,6 +461,12 @@ object WhatsAppManager {
         transaction: TransactionRecord,
         settings: StoreSettings
     ): File {
+        val extra = LocalPosExtrasStore.getReceiptExtraSettings(context)
+        val activeBanks = LocalPosExtrasStore.getPaymentQrConfig(context)
+            .bankAccounts.filter { it.isActive }
+        val showNonCashBanks = extra.tampilInfoNonTunai &&
+            transaction.metodeBayar.contains("Non-Tunai", ignoreCase = true) &&
+            activeBanks.isNotEmpty()
         val width = 540
         val logoBitmap = if (settings.tampilLogo) {
             loadReceiptLogoBitmap(context, settings.logoUrl)
@@ -439,6 +482,7 @@ object WhatsAppManager {
         val totalDiskon = transaction.parseTotalDiscount()
         val specialLabel = transaction.parseSpecialPriceLabel()
         val customerNote = transaction.parseCustomerNote()
+        val customerPhone = transaction.parseCustomerPhone()
         val voucherCode = transaction.parseVoucherCode()
         val voucherDisc = transaction.parseVoucherDiscount()
         val tierName = transaction.parseMemberTierName()
@@ -448,15 +492,23 @@ object WhatsAppManager {
         val creditUsed = transaction.parseCreditUsed()
         val ptsEarned = transaction.parsePointsEarned()
         val splitItemsTotal = splits.sumOf { it.items.size }
-        val estHeight = 620 +
+        val itemNoteExtraHeight = if (extra.tampilCatatanItem) {
+            items.count { it.catatanKhusus.isNotBlank() && it.catatanKhusus != "Produk Custom" } * 24
+        } else 0
+        val estHeight = 640 +
             (if (logoBitmap != null) 128 else 0) +
+            (if (extra.headerSubtitle.isNotBlank()) 28 else 0) +
             (if (hasItemizedSplit) 0 else items.size * 76) +
+            itemNoteExtraHeight +
             (if (totalDiskon > 0L) 100 else 0) +
             (if (creditUsed > 0L) 28 else 0) +
-            (if (ptsEarned > 0 || tierName.isNotBlank()) 32 else 0) +
+            (if (extra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) 32 else 0) +
+            (if (showNonCashBanks) 34 + activeBanks.size * 24 else 0) +
+            (if (extra.tampilQrTransaksi) 150 else 0) +
             (if (splitMeta.serviceFee > 0L) 30 else 0) +
             (if (splitMeta.taxAmount > 0L) 30 else 0) +
-            (if (specialLabel.isNotBlank()) 32 else 0) +
+            (if (extra.tampilModeLayanan && (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())) 32 else 0) +
+            (if (extra.tampilNoWaPelanggan && customerPhone.isNotBlank()) 28 else 0) +
             (if (customerNote.isNotBlank()) 28 else 0) +
             (if (splits.isNotEmpty()) 96 + splits.size * 150 + splitItemsTotal * 28 else 0)
         val bitmap = Bitmap.createBitmap(width, estHeight, Bitmap.Config.ARGB_8888)
@@ -516,6 +568,10 @@ object WhatsAppManager {
 
         canvas.drawText(settings.namaWarung.ifBlank { "KASIR KU" }, cx, y, titlePaint)
         y += 26f
+        if (extra.headerSubtitle.isNotBlank()) {
+            canvas.drawText(extra.headerSubtitle.take(44), cx, y, centerPaint)
+            y += 22f
+        }
         if (settings.tampilAlamat && settings.alamat.isNotBlank()) {
             canvas.drawText(settings.alamat.take(44), cx, y, centerPaint)
             y += 22f
@@ -539,12 +595,18 @@ object WhatsAppManager {
             canvas.drawText("Pelanggan: $customer", pad, y, leftPaint)
             y += 24f
         }
+        if (extra.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
+            canvas.drawText("WA: $customerPhone", pad, y, leftPaint)
+            y += 24f
+        }
         if (customerNote.isNotBlank()) {
             canvas.drawText("Ket: ${customerNote.take(40)}", pad, y, leftPaint)
             y += 24f
         }
-        if (specialLabel.isNotBlank() || transaction.metodePesanan.startsWith("Harga Khusus", ignoreCase = true)) {
-            canvas.drawText("Mode: ${transaction.metodePesanan}", pad, y, boldLeft)
+        if (extra.tampilModeLayanan &&
+            (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
+        ) {
+            canvas.drawText("Layanan: ${transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" }}", pad, y, boldLeft)
             y += 24f
         }
         canvas.drawLine(pad, y, width - pad, y, dividerPaint)
@@ -642,6 +704,17 @@ object WhatsAppManager {
             items.forEach { item ->
                 canvas.drawText(item.namaProduk.take(36), pad, y, boldLeft)
                 y += 24f
+                if (extra.tampilCatatanItem &&
+                    item.catatanKhusus.isNotBlank() &&
+                    item.catatanKhusus != "Produk Custom"
+                ) {
+                    val notePaint = Paint(leftPaint).apply {
+                        color = Color.parseColor("#1D4ED8")
+                        textSize = 15.5f
+                    }
+                    canvas.drawText("  Catatan: ${item.catatanKhusus.take(38)}", pad, y, notePaint)
+                    y += 20f
+                }
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                     canvas.drawText("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", pad, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.hargaAsli * item.qty), width - pad, y, rightPaint)
@@ -735,7 +808,17 @@ object WhatsAppManager {
                 centerPaint.textAlign = Paint.Align.CENTER
             }
         }
-        if (ptsEarned > 0 || tierName.isNotBlank()) {
+        if (showNonCashBanks) {
+            canvas.drawLine(pad, y, width - pad, y, dividerPaint)
+            y += 24f
+            canvas.drawText("Info Transfer Non-Tunai:", pad, y, boldLeft)
+            y += 22f
+            activeBanks.forEach { bank ->
+                canvas.drawText("• ${bank.bankName} ${bank.accountNumber} a.n. ${bank.accountHolder}".take(46), pad, y, leftPaint)
+                y += 22f
+            }
+        }
+        if (extra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) {
             val loyaltyTxt = buildString {
                 if (tierName.isNotBlank()) append("Member: $tierName")
                 if (ptsEarned > 0) {
@@ -748,15 +831,28 @@ object WhatsAppManager {
             canvas.drawText(loyaltyTxt, cx, y, centerPaint)
             y += 22f
         }
+        if (extra.tampilQrTransaksi) {
+            val qrBmp = BarcodeGenerator.generateQrBitmap(transaction.idTransaksi, 130)
+            if (qrBmp != null) {
+                y += 8f
+                canvas.drawBitmap(qrBmp, cx - qrBmp.width / 2f, y, null)
+                y += qrBmp.height + 16f
+                qrBmp.recycle()
+                canvas.drawText(transaction.idTransaksi.takeLast(14), cx, y, centerPaint)
+                y += 14f
+            }
+        }
         canvas.drawLine(pad, y, width - pad, y, dividerPaint)
         y += 30f
         if (settings.catatanStruk.isNotBlank()) {
             canvas.drawText(settings.catatanStruk.take(44), cx, y, centerPaint)
             y += 24f
         }
-        RECEIPT_PROMO_FOOTER.lines().forEach { footerLine ->
-            canvas.drawText(footerLine, cx, y, centerPaint)
-            y += 22f
+        if (extra.tampilFooterPromo) {
+            RECEIPT_PROMO_FOOTER.lines().forEach { footerLine ->
+                canvas.drawText(footerLine, cx, y, centerPaint)
+                y += 22f
+            }
         }
         y += 10f
 

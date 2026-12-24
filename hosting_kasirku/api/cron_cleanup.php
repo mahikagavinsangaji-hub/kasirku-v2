@@ -14,23 +14,23 @@ declare(strict_types=1);
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/rate_limit_and_pagination.php';
 
-$configPath = __DIR__ . '/config.php';
-if (!file_exists($configPath)) {
-    if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, "CONFIG_MISSING: api/config.php tidak ditemukan.\n");
+$isCli = (PHP_SAPI === 'cli');
+
+try {
+    $config = kasirku_load_config(__DIR__);
+} catch (RuntimeException $e) {
+    $rawMsg = $e->getMessage();
+    $cleanMsg = trim((string)preg_replace('/^[A-Z_]+:\s*/', '', $rawMsg));
+    if ($isCli) {
+        fwrite(STDERR, $rawMsg . "\n");
         exit(1);
     }
-    kasirku_error('File api/config.php belum ditemukan di server.', 500, 'CONFIG_MISSING');
+    kasirku_error($cleanMsg !== '' ? $cleanMsg : 'File api/config.php tidak valid.', 500, 'CONFIG_MISSING');
 }
-$config = require $configPath;
 
-$isCli = (PHP_SAPI === 'cli');
 if (!$isCli) {
     $expectedSecret = trim((string)($config['cron_secret'] ?? ''));
-    $isPlaceholder = $expectedSecret === '' ||
-        str_starts_with($expectedSecret, 'ISI_') ||
-        str_starts_with($expectedSecret, 'GANTI_');
-    if ($isPlaceholder || strlen($expectedSecret) < 16) {
+    if (kasirku_is_placeholder_value($expectedSecret) || strlen($expectedSecret) < 16) {
         kasirku_error(
             'Eksekusi HTTP cron dinonaktifkan. Jalankan via CLI Cron cPanel atau atur cron_secret (>= 16 karakter) di api/config.php.',
             403,
@@ -44,24 +44,15 @@ if (!$isCli) {
 }
 
 try {
-    $dsn = sprintf(
-        'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-        $config['db_host'] ?? 'localhost',
-        (int)($config['db_port'] ?? 3306),
-        $config['db_name'] ?? '',
-        $config['db_charset'] ?? 'utf8mb4'
-    );
-    $pdo = new PDO($dsn, (string)($config['db_user'] ?? ''), (string)($config['db_pass'] ?? ''), [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
-} catch (Throwable $e) {
+    $pdo = kasirku_connect_pdo($config);
+} catch (RuntimeException $e) {
+    $rawMsg = $e->getMessage();
+    $cleanMsg = trim((string)preg_replace('/^[A-Z_]+:\s*/', '', $rawMsg));
     if ($isCli) {
-        fwrite(STDERR, "DB_CONNECTION_FAILED: Gagal terhubung ke database.\n");
+        fwrite(STDERR, $rawMsg . "\n");
         exit(1);
     }
-    kasirku_error('Koneksi database MySQL gagal.', 500, 'DB_CONNECTION_FAILED');
+    kasirku_error($cleanMsg !== '' ? $cleanMsg : 'Koneksi database MySQL gagal.', 500, 'DB_CONNECTION_FAILED');
 }
 
 try {
@@ -72,6 +63,7 @@ try {
     }
     kasirku_json_response($result);
 } catch (Throwable $e) {
+    error_log('[kasirku][cron] Cleanup failed: ' . $e->getMessage());
     if ($isCli) {
         fwrite(STDERR, 'CLEANUP_FAILED: ' . $e->getMessage() . "\n");
         exit(1);

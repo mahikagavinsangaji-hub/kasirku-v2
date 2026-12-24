@@ -51,6 +51,7 @@ class InventoryViewModel(
         satuan: String,
         fotoUrl: String,
         expiredDate: String = "",
+        onSavedProductId: ((String) -> Unit)? = null,
         onDone: () -> Unit
     ) {
         if (namaProduk.isBlank()) {
@@ -75,6 +76,7 @@ class InventoryViewModel(
             val res = repository.upsertProduct(product)
             coordinator._isBusy.value = false
             res.onSuccess {
+                onSavedProductId?.invoke(product.id)
                 coordinator.logActivity(
                     category = "Produk",
                     actionTitle = if (existingId == null) "Tambah Produk" else "Ubah Produk",
@@ -390,6 +392,59 @@ class InventoryViewModel(
                 onDone()
             }.onFailure { err ->
                 coordinator.emitMessage("Gagal menyimpan opname: ${PrivateApiClient.extractReadableError(err)}")
+            }
+        }
+    }
+
+    fun adjustProductStockInline(
+        product: Product,
+        newStock: Int,
+        reason: String,
+        onDone: () -> Unit = {}
+    ) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isBlank()) {
+            coordinator.emitMessage("Alasan perubahan stok wajib diisi.")
+            return
+        }
+        if (newStock < 0) {
+            coordinator.emitMessage("Stok tidak boleh negatif.")
+            return
+        }
+        val oldStock = product.stok
+        if (newStock == oldStock) {
+            coordinator.emitMessage("Nilai stok tidak berubah.")
+            return
+        }
+        scope.launch {
+            coordinator._isBusy.value = true
+            coordinator._busyMessage.value = "Menyimpan penyesuaian stok..."
+            val petugas = coordinator.currentUser.value?.nama?.ifBlank {
+                coordinator.currentUser.value?.username ?: "Pengguna"
+            } ?: "Pengguna"
+            val entry = OpnameDraftEntry(
+                product = product,
+                stokFisik = newStock,
+                catatan = "Edit Stok Kritis: $cleanReason"
+            )
+            val res = repository.applyStockOpname(
+                entries = listOf(entry),
+                catatanUmum = "Edit Stok Kritis • ${product.namaProduk}: $oldStock -> $newStock ($cleanReason)",
+                petugas = petugas
+            )
+            coordinator._isBusy.value = false
+            res.onSuccess {
+                coordinator.logActivity(
+                    "Gudang",
+                    "Edit Stok Kritis",
+                    "${product.namaProduk}: ${Formatters.number(oldStock)} -> ${Formatters.number(newStock)} ${product.satuan} ($cleanReason)"
+                )
+                coordinator.emitMessage(
+                    "Stok '${product.namaProduk}' diperbarui menjadi ${Formatters.number(newStock)} ${product.satuan}."
+                )
+                onDone()
+            }.onFailure { err ->
+                coordinator.emitMessage("Gagal memperbarui stok: ${PrivateApiClient.extractReadableError(err)}")
             }
         }
     }

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,6 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.ProductVariantGroup
 import com.example.domain.model.BusinessCategoryTemplate
 import com.example.domain.model.BusinessTemplates
 import com.example.domain.model.Product
@@ -100,6 +103,7 @@ import com.example.domain.model.resolveProductExpiryState
 import com.example.ui.components.CameraBarcodeScannerDialog
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.ProductThumbnail
+import com.example.ui.components.ProductVariantEditorSection
 import com.example.ui.components.hardwareBarcodeScanner
 import com.example.ui.components.playBarcodeFeedback
 import com.example.ui.theme.DangerRed
@@ -139,8 +143,32 @@ fun ProductManagementScreen(
     var deletingSingle by remember { mutableStateOf<Product?>(null) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showManualForm by remember { mutableStateOf(false) }
+    var prefillBarcodeForNew by remember { mutableStateOf<String?>(null) }
+    var showBarcodeLookupScanner by remember { mutableStateOf(false) }
     var showTemplatePicker by remember { mutableStateOf(false) }
     var selectedTemplate by remember { mutableStateOf<BusinessCategoryTemplate?>(null) }
+    var variantsVersion by remember { mutableStateOf(0) }
+    val allVariantsMap = remember(variantsVersion, products) {
+        LocalPosExtrasStore.getAllProductVariants(context)
+    }
+
+    fun handleInputBarcodeScanned(rawCode: String) {
+        val code = rawCode.trim()
+        if (code.isBlank()) return
+        playBarcodeFeedback(context, scannerSettings)
+        val existing = products.firstOrNull {
+            it.kodeBarcode.equals(code, ignoreCase = true) || it.id.equals(code, ignoreCase = true)
+        }
+        if (existing != null) {
+            editingProduct = existing
+            prefillBarcodeForNew = null
+            showManualForm = true
+        } else {
+            editingProduct = null
+            prefillBarcodeForNew = code
+            showManualForm = true
+        }
+    }
 
     val existingCategories = remember(products) {
         products.map { it.kategori.trim() }
@@ -189,11 +217,15 @@ fun ProductManagementScreen(
             .fillMaxSize()
             .background(SlateBackground)
             .hardwareBarcodeScanner(
-                enabled = scannerSettings.mode != ScannerMode.CAMERA_ONLY && !showManualForm,
+                enabled = scannerSettings.mode != ScannerMode.CAMERA_ONLY && !showManualForm && !showBarcodeLookupScanner,
                 autoSubmitEnterTab = scannerSettings.autoSubmitHid
             ) { scanned ->
-                searchQuery = scanned
-                playBarcodeFeedback(context, scannerSettings)
+                if (!readOnly) {
+                    handleInputBarcodeScanned(scanned)
+                } else {
+                    searchQuery = scanned
+                    playBarcodeFeedback(context, scannerSettings)
+                }
             }
     ) {
         // Freeze Header
@@ -206,9 +238,34 @@ fun ProductManagementScreen(
             ) {
                 if (!readOnly) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("product_toolbar_single_row"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        OutlinedButton(
+                            onClick = { showBarcodeLookupScanner = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("product_scan_lookup_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.55f))
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan Barcode Input Barang", tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Scan",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PrimaryBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
                         OutlinedButton(
                             onClick = {
                                 importExcelLauncher.launch(
@@ -220,15 +277,21 @@ fun ProductManagementScreen(
                                     )
                                 )
                             },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("product_import_excel_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import Excel", maxLines = 1)
+                            Icon(Icons.Default.UploadFile, contentDescription = "Impor Excel", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Impor",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
 
                         OutlinedButton(
@@ -241,15 +304,21 @@ fun ProductManagementScreen(
                                     "Download Template Produk Excel"
                                 )
                             },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("product_download_template_button"),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Template .xlsx", maxLines = 1)
+                            Icon(Icons.Default.Download, contentDescription = "Unduh Template Excel", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Template",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -444,6 +513,15 @@ fun ProductManagementScreen(
                                         color = if (!product.isUnlimitedStock && product.stok <= 0) DangerRed else SuccessGreen
                                     )
                                 }
+                                val variantGroupsCount = allVariantsMap[product.id]?.size ?: 0
+                                if (variantGroupsCount > 0) {
+                                    Text(
+                                        text = "$variantGroupsCount grup varian / topping",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PrimaryBlue,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                                 if (product.expiredDate.isNotBlank()) {
                                     val daysLeft = computeExpiryDaysRemaining(product.expiredDate, Formatters.todayDate())
                                     val expState = resolveProductExpiryState(daysLeft)
@@ -546,15 +624,29 @@ fun ProductManagementScreen(
         }
     }
 
+    if (showBarcodeLookupScanner) {
+        CameraBarcodeScannerDialog(
+            onDismiss = { showBarcodeLookupScanner = false },
+            scannerSettings = scannerSettings,
+            allowContinuous = false,
+            onCodeDetected = { code ->
+                showBarcodeLookupScanner = false
+                handleInputBarcodeScanned(code)
+            }
+        )
+    }
+
     if (showManualForm) {
         ManualProductDialog(
             initial = editingProduct,
+            initialBarcode = prefillBarcodeForNew,
             existingCategories = existingCategories,
             viewModel = viewModel,
             onDismiss = {
                 showManualForm = false
+                prefillBarcodeForNew = null
             },
-            onSave = { barcode, nama, kategori, beli, jual, stok, satuan, foto, expDate ->
+            onSave = { barcode, nama, kategori, beli, jual, stok, satuan, foto, expDate, variantGroups ->
                 viewModel.saveProduct(
                     existingId = editingProduct?.id,
                     kodeBarcode = barcode,
@@ -565,16 +657,20 @@ fun ProductManagementScreen(
                     stok = stok,
                     satuan = satuan,
                     fotoUrl = foto,
-                    expiredDate = expDate
+                    expiredDate = expDate,
+                    onSavedProductId = { savedId ->
+                        LocalPosExtrasStore.saveProductVariants(context, savedId, variantGroups)
+                        variantsVersion += 1
+                    }
                 ) {
                     showManualForm = false
+                    prefillBarcodeForNew = null
                 }
             }
         )
     }
 
-    if (deletingSingle != null) {
-        val target = deletingSingle!!
+    deletingSingle?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingSingle = null },
             title = { Text("Hapus Produk?") },
@@ -583,6 +679,8 @@ fun ProductManagementScreen(
                 Button(
                     onClick = {
                         viewModel.deleteProduct(target)
+                        LocalPosExtrasStore.clearProductVariants(context, target.id)
+                        variantsVersion += 1
                         selectedIds = selectedIds - target.id
                         deletingSingle = null
                     },
@@ -607,6 +705,8 @@ fun ProductManagementScreen(
                         val idsToDelete = selectedIds
                         showBulkDeleteConfirm = false
                         viewModel.deleteProductsBatch(idsToDelete) {
+                            idsToDelete.forEach { LocalPosExtrasStore.clearProductVariants(context, it) }
+                            variantsVersion += 1
                             selectedIds = emptySet()
                         }
                     },
@@ -720,9 +820,9 @@ fun ProductManagementScreen(
         )
     }
 
-    if (selectedTemplate != null) {
+    selectedTemplate?.let { tplToShow ->
         TemplateProductSelectionDialog(
-            template = selectedTemplate!!,
+            template = tplToShow,
             onDismiss = { selectedTemplate = null },
             onSaveSelected = { itemsToSave ->
                 val newProducts = itemsToSave.map {
@@ -839,12 +939,19 @@ private fun TemplateProductSelectionDialog(
 @Composable
 private fun ManualProductDialog(
     initial: Product?,
+    initialBarcode: String? = null,
     existingCategories: List<String>,
     viewModel: KasirViewModel,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Long, Long, Int, String, String, String) -> Unit
+    onSave: (String, String, String, Long, Long, Int, String, String, String, List<ProductVariantGroup>) -> Unit
 ) {
-    var kodeBarcode by remember(initial?.id) { mutableStateOf(initial?.kodeBarcode ?: Formatters.generateBarcodeNumber()) }
+    var kodeBarcode by remember(initial?.id, initialBarcode) {
+        mutableStateOf(
+            initial?.kodeBarcode
+                ?: initialBarcode?.takeIf { it.isNotBlank() }
+                ?: Formatters.generateBarcodeNumber()
+        )
+    }
     var nama by remember(initial?.id) { mutableStateOf(initial?.namaProduk ?: "") }
     var kategori by remember(initial?.id) { mutableStateOf(initial?.kategori ?: "") }
     var hargaBeli by remember(initial?.id) { mutableStateOf(initial?.hargaBeli?.toString() ?: "") }
@@ -860,6 +967,11 @@ private fun ManualProductDialog(
     var expiredDate by remember(initial?.id) { mutableStateOf(initial?.expiredDate ?: "") }
 
     val context = LocalContext.current
+    var variantGroups by remember(initial?.id) {
+        mutableStateOf(
+            initial?.id?.let { LocalPosExtrasStore.getProductVariants(context, it) }.orEmpty()
+        )
+    }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var showExpiryDatePicker by remember { mutableStateOf(false) }
@@ -1175,6 +1287,13 @@ private fun ManualProductDialog(
                         }
                     }
                 }
+
+                HorizontalDivider(thickness = 0.75.dp, color = SlateBorder.copy(alpha = 0.75f))
+
+                ProductVariantEditorSection(
+                    groups = variantGroups,
+                    onGroupsChange = { variantGroups = it }
+                )
             }
         },
         confirmButton = {
@@ -1189,7 +1308,8 @@ private fun ManualProductDialog(
                         if (isUnlimitedStock) Product.UNLIMITED_STOCK else (stok.toIntOrNull() ?: 0),
                         satuan,
                         fotoUrl,
-                        expiredDate
+                        expiredDate,
+                        variantGroups
                     )
                 },
                 modifier = Modifier.testTag("manual_product_save")
@@ -1236,9 +1356,9 @@ private fun ManualProductDialog(
         }
     }
 
-    if (pendingCropUri != null) {
+    pendingCropUri?.let { cropUri ->
         ImageCropDialog(
-            imageUri = pendingCropUri!!,
+            imageUri = cropUri,
             title = "Sesuaikan Area Foto Produk",
             aspectRatio = 16f / 9f,
             onDismiss = { pendingCropUri = null },

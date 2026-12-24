@@ -66,7 +66,18 @@ class PosViewModel(
         return discount?.applyToPrice(product.hargaJual) ?: product.hargaJual
     }
 
-    fun addToCart(product: Product) {
+    fun findProductByBarcode(code: String): Product? {
+        val trimmed = code.trim()
+        if (trimmed.isBlank()) return null
+        return coordinator.products.value.firstOrNull {
+            it.kodeBarcode.equals(trimmed, ignoreCase = true) || it.id.equals(trimmed, ignoreCase = true)
+        }
+    }
+
+    fun addToCart(product: Product) = addToCartWithQty(product, qtyToAdd = 1)
+
+    fun addToCartWithQty(product: Product, qtyToAdd: Int) {
+        val safeAdd = qtyToAdd.coerceAtLeast(1)
         if (!product.isUnlimitedStock && product.stok <= 0) {
             coordinator.emitMessage("Stok ${product.namaProduk} habis!")
             return
@@ -79,24 +90,29 @@ class PosViewModel(
         val idx = current.indexOfFirst { it.productId == product.id }
         if (idx >= 0) {
             val item = current[idx]
-            if (!product.isUnlimitedStock && item.qty >= product.stok) {
+            val targetQty = item.qty + safeAdd
+            if (!product.isUnlimitedStock && targetQty > product.stok) {
                 coordinator.emitMessage("Stok ${product.namaProduk} hanya tersisa ${Formatters.number(product.stok)}.")
                 return
             }
             current[idx] = item.copy(
-                qty = item.qty + 1,
+                qty = targetQty,
                 hargaJual = finalUnitPrice,
                 hargaAsli = product.hargaJual,
                 diskonPerUnit = diskonUnit
             )
         } else {
+            if (!product.isUnlimitedStock && safeAdd > product.stok) {
+                coordinator.emitMessage("Stok ${product.namaProduk} hanya tersisa ${Formatters.number(product.stok)}.")
+                return
+            }
             current.add(
                 CartItem(
                     productId = product.id,
                     kodeBarcode = product.kodeBarcode,
                     namaProduk = product.namaProduk,
                     hargaJual = finalUnitPrice,
-                    qty = 1,
+                    qty = safeAdd,
                     satuan = product.satuan,
                     fotoUrl = product.fotoUrl,
                     hargaAsli = product.hargaJual,
@@ -107,15 +123,79 @@ class PosViewModel(
         _cart.value = current
     }
 
+    fun addToCartWithVariant(
+        product: Product,
+        qtyToAdd: Int,
+        extraPricePerUnit: Long,
+        variantSummary: String
+    ) {
+        val cleanSummary = variantSummary.trim()
+        if (cleanSummary.isBlank() && extraPricePerUnit <= 0L) {
+            addToCartWithQty(product, qtyToAdd)
+            return
+        }
+        val safeAdd = qtyToAdd.coerceAtLeast(1)
+        val safeExtra = extraPricePerUnit.coerceAtLeast(0L)
+        if (!product.isUnlimitedStock && product.stok <= 0) {
+            coordinator.emitMessage("Stok ${product.namaProduk} habis!")
+            return
+        }
+        val activeDiscount = coordinator.productDiscounts.value.firstOrNull { it.productId == product.id && it.active }
+        val diskonUnit = activeDiscount?.computeDiscountPerUnit(product.hargaJual) ?: 0L
+        val baseFinalPrice = (product.hargaJual - diskonUnit).coerceAtLeast(0L)
+        val finalUnitPrice = (baseFinalPrice + safeExtra).coerceAtLeast(0L)
+        val variantKey = "${product.id}::VAR::${cleanSummary.hashCode()}"
+
+        val current = _cart.value.toMutableList()
+        val existingBaseQty = current
+            .filter { it.productId.substringBefore("::VAR::") == product.id }
+            .sumOf { it.qty }
+        if (!product.isUnlimitedStock && existingBaseQty + safeAdd > product.stok) {
+            coordinator.emitMessage("Stok ${product.namaProduk} hanya tersisa ${Formatters.number(product.stok)}.")
+            return
+        }
+        val idx = current.indexOfFirst { it.productId == variantKey }
+        if (idx >= 0) {
+            val item = current[idx]
+            current[idx] = item.copy(
+                qty = item.qty + safeAdd,
+                hargaJual = finalUnitPrice,
+                hargaAsli = product.hargaJual + safeExtra,
+                diskonPerUnit = diskonUnit,
+                catatanKhusus = cleanSummary
+            )
+        } else {
+            current.add(
+                CartItem(
+                    productId = variantKey,
+                    kodeBarcode = product.kodeBarcode,
+                    namaProduk = product.namaProduk,
+                    hargaJual = finalUnitPrice,
+                    qty = safeAdd,
+                    satuan = product.satuan,
+                    fotoUrl = product.fotoUrl,
+                    hargaAsli = product.hargaJual + safeExtra,
+                    diskonPerUnit = diskonUnit,
+                    catatanKhusus = cleanSummary
+                )
+            )
+        }
+        _cart.value = current
+    }
+
     fun incrementCartItem(productId: String) {
-        val product = coordinator.products.value.firstOrNull { it.id == productId }
+        val baseId = productId.substringBefore("::VAR::")
+        val product = coordinator.products.value.firstOrNull { it.id == baseId }
         val current = _cart.value.toMutableList()
         val idx = current.indexOfFirst { it.productId == productId }
         if (idx >= 0) {
             val item = current[idx]
             val isUnlimited = product?.isUnlimitedStock == true
             val maxStock = if (isUnlimited) Int.MAX_VALUE else (product?.stok ?: Int.MAX_VALUE)
-            if (!isUnlimited && item.qty >= maxStock) {
+            val totalQtySameBase = current
+                .filter { it.productId.substringBefore("::VAR::") == baseId }
+                .sumOf { it.qty }
+            if (!isUnlimited && totalQtySameBase >= maxStock) {
                 coordinator.emitMessage("Stok maksimal tercapai (${Formatters.number(maxStock)}).")
                 return
             }
@@ -146,7 +226,9 @@ class PosViewModel(
         name: String,
         price: Long,
         qty: Int = 1,
-        unit: String = ""
+        unit: String = "",
+        subMenu: String = "",
+        detailNote: String = ""
     ) {
         val cleanName = name.trim()
         if (cleanName.isBlank()) {
@@ -159,6 +241,16 @@ class PosViewModel(
         }
         val safeQty = qty.coerceAtLeast(1)
         val safeUnit = unit.trim()
+        val cleanSub = subMenu.trim()
+        val cleanDetail = detailNote.trim()
+        val combinedNote = when {
+            cleanSub.isNotBlank() && !cleanSub.equals("Umum", ignoreCase = true) && cleanDetail.isNotBlank() ->
+                "[$cleanSub] $cleanDetail"
+            cleanSub.isNotBlank() && !cleanSub.equals("Umum", ignoreCase = true) ->
+                "[$cleanSub]"
+            cleanDetail.isNotBlank() -> cleanDetail
+            else -> "Produk Custom"
+        }
         val customId = Formatters.generateId("CUSTOM")
         val current = _cart.value.toMutableList()
         current.add(
@@ -172,7 +264,7 @@ class PosViewModel(
                 fotoUrl = "",
                 hargaAsli = price,
                 diskonPerUnit = 0L,
-                catatanKhusus = "Produk Custom"
+                catatanKhusus = combinedNote
             )
         )
         _cart.value = current

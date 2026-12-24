@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -264,6 +265,7 @@ private fun WarehouseOverviewTab(
     onQuickRestock: (Product) -> Unit,
     onExportPdf: () -> Unit
 ) {
+    var showCriticalStockDialog by remember { mutableStateOf(false) }
     val alertProducts = remember(products) {
         products.filter { !it.isUnlimitedStock && it.stok <= 5 }.sortedBy { it.stok }
     }
@@ -299,7 +301,11 @@ private fun WarehouseOverviewTab(
                     value = "${Formatters.number(summary.outOfStockCount + summary.lowStockCount)} SKU",
                     subvalue = "${Formatters.number(summary.outOfStockCount)} habis • ${Formatters.number(summary.lowStockCount)} menipis",
                     accentColor = if (summary.outOfStockCount > 0) DangerRed else WarningAmber,
-                    modifier = Modifier.weight(1f)
+                    actionHint = "Ketuk untuk edit stok",
+                    onClick = { showCriticalStockDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("warehouse_critical_stock_card")
                 )
             }
         }
@@ -439,6 +445,16 @@ private fun WarehouseOverviewTab(
                 }
             }
         }
+    }
+
+    if (showCriticalStockDialog) {
+        CriticalStockDialog(
+            alertProducts = alertProducts,
+            onSaveInlineStock = { product, newStock, reason ->
+                viewModel.adjustProductStockInline(product, newStock, reason)
+            },
+            onDismiss = { showCriticalStockDialog = false }
+        )
     }
 }
 
@@ -1537,18 +1553,48 @@ private fun WarehouseKpiCard(
     value: String,
     subvalue: String,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionHint: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
+    val clickableMod = if (onClick != null) {
+        modifier.clickable(onClick = onClick)
+    } else {
+        modifier
+    }
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = PureWhite),
-        border = BorderStroke(1.dp, SlateBorder),
-        modifier = modifier
+        border = BorderStroke(
+            width = if (onClick != null) 1.2.dp else 1.dp,
+            color = if (onClick != null) accentColor.copy(alpha = 0.45f) else SlateBorder
+        ),
+        modifier = clickableMod
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = SlateTextSecondary)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = accentColor)
             Text(subvalue, style = MaterialTheme.typography.labelSmall, color = SlateTextMuted)
+            if (!actionHint.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = actionHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor
+                    )
+                }
+            }
         }
     }
 }
@@ -1683,3 +1729,210 @@ private fun SupplierSelectorField(
         }
     }
 }
+
+@Composable
+private fun CriticalStockDialog(
+    alertProducts: List<Product>,
+    onSaveInlineStock: (Product, Int, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var editingProduct by remember { mutableStateOf<Product?>(null) }
+    var newStockText by remember { mutableStateOf("") }
+    var reasonText by remember { mutableStateOf("") }
+    val quickReasons = remember { listOf("Restok cepat", "Koreksi opname", "Barang rusak") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = DangerRed)
+                Text(
+                    text = "Stok Kritis (${Formatters.number(alertProducts.size)} SKU)",
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+            }
+        },
+        text = {
+            if (alertProducts.isEmpty()) {
+                Text(
+                    text = "Semua produk saat ini memiliki stok aman (> 5 unit).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateTextSecondary
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Pilih produk untuk mengubah stok di tempat. Setiap perubahan tercatat di Log Aktivitas & Kartu Stok.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextSecondary
+                    )
+
+                    alertProducts.forEach { prod ->
+                        val isEditing = editingProduct?.id == prod.id
+                        val isOut = prod.stok <= 0
+                        Surface(
+                            color = if (isEditing) PrimaryBlueContainer.copy(alpha = 0.25f) else SlateBackground,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                width = if (isEditing) 1.2.dp else 1.dp,
+                                color = if (isEditing) PrimaryBlue else SlateBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("critical_stock_item_${prod.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        ProductThumbnail(
+                                            fotoUrl = prod.fotoUrl,
+                                            name = prod.namaProduk,
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = prod.namaProduk,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Stok saat ini: ${Formatters.number(prod.stok)} ${prod.satuan}".trim(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isOut) DangerRed else WarningAmber
+                                            )
+                                        }
+                                    }
+
+                                    if (!isEditing) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingProduct = prod
+                                                newStockText = prod.stok.coerceAtLeast(0).toString()
+                                                reasonText = ""
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("critical_stock_edit_${prod.id}")
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Edit", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        }
+                                    }
+                                }
+
+                                if (isEditing) {
+                                    val parsedStock = newStockText.toIntOrNull()
+                                    val canSave = parsedStock != null && parsedStock >= 0 && parsedStock != prod.stok && reasonText.trim().isNotBlank()
+
+                                    OutlinedTextField(
+                                        value = newStockText,
+                                        onValueChange = { raw -> newStockText = raw.filter { it.isDigit() } },
+                                        label = { Text("Stok Baru (${prod.satuan.ifBlank { "unit" }})") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("critical_stock_input_${prod.id}")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = reasonText,
+                                        onValueChange = { reasonText = it },
+                                        label = { Text("Alasan perubahan *") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("critical_stock_reason_${prod.id}")
+                                    )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        quickReasons.forEach { preset ->
+                                            FilterChip(
+                                                selected = reasonText == preset,
+                                                onClick = { reasonText = preset },
+                                                label = { Text(preset, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { editingProduct = null },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Batal")
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Button(
+                                            onClick = {
+                                                if (parsedStock != null) {
+                                                    onSaveInlineStock(prod, parsedStock, reasonText.trim())
+                                                    editingProduct = null
+                                                    newStockText = ""
+                                                    reasonText = ""
+                                                }
+                                            },
+                                            enabled = canSave,
+                                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("critical_stock_save_${prod.id}")
+                                        ) {
+                                            Text("Simpan", maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Tutup", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+

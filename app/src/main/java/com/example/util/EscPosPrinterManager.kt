@@ -23,6 +23,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.ReceiptExtraSettings
 import com.example.domain.model.Product
 import com.example.domain.model.RECEIPT_PROMO_FOOTER
 import com.example.domain.model.StoreSettings
@@ -461,6 +463,20 @@ object EscPosPrinterManager {
         cmd(0x1D, 0x21, 0x00)
         cmd(0x1B, 0x45, 0x00)
 
+        val extra = if (context != null) {
+            LocalPosExtrasStore.getReceiptExtraSettings(context)
+        } else {
+            ReceiptExtraSettings()
+        }
+        val activeBanks = if (context != null) {
+            LocalPosExtrasStore.getPaymentQrConfig(context).bankAccounts.filter { it.isActive }
+        } else {
+            emptyList()
+        }
+
+        if (extra.headerSubtitle.isNotBlank()) {
+            wrapText(extra.headerSubtitle, cols).forEach { line(it) }
+        }
         if (settings.tampilAlamat && settings.alamat.isNotBlank()) {
             wrapText(settings.alamat, cols).forEach { line(it) }
         }
@@ -477,13 +493,19 @@ object EscPosPrinterManager {
         if (customer.isNotBlank()) {
             wrapText("Pelanggan: $customer", cols).forEach { line(it) }
         }
+        val customerPhone = transaction.parseCustomerPhone()
+        if (extra.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
+            line("WA: $customerPhone")
+        }
         val customerNote = transaction.parseCustomerNote()
         if (customerNote.isNotBlank()) {
             wrapText("Ket: $customerNote", cols).forEach { line(it) }
         }
         val specialLabel = transaction.parseSpecialPriceLabel()
-        if (specialLabel.isNotBlank() || transaction.metodePesanan.startsWith("Harga Khusus", ignoreCase = true)) {
-            line(twoCol("Mode", transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" }))
+        if (extra.tampilModeLayanan &&
+            (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
+        ) {
+            line(twoCol("Layanan", transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" }))
         }
         line(sep)
 
@@ -562,6 +584,12 @@ object EscPosPrinterManager {
             val parsedItems = transaction.parseItems()
             parsedItems.forEach { item ->
                 wrapText(item.namaProduk, cols).forEach { line(it) }
+                if (extra.tampilCatatanItem &&
+                    item.catatanKhusus.isNotBlank() &&
+                    item.catatanKhusus != "Produk Custom"
+                ) {
+                    wrapText("  Ket: ${item.catatanKhusus}", cols).forEach { line(it) }
+                }
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                     line(twoCol("  ${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", Formatters.rupiah(item.hargaAsli * item.qty)))
                     line(twoCol("  Diskon (-${Formatters.rupiah(item.diskonPerUnit)}/ut)", "-${Formatters.rupiah(item.diskonSubtotal)}"))
@@ -610,7 +638,17 @@ object EscPosPrinterManager {
                 }
             }
         }
-        if (ptsEarned > 0 || tierName.isNotBlank()) {
+        if (extra.tampilInfoNonTunai &&
+            transaction.metodeBayar.contains("Non-Tunai", ignoreCase = true) &&
+            activeBanks.isNotEmpty()
+        ) {
+            line(sep)
+            line("Info Transfer Non-Tunai:")
+            activeBanks.forEach { bank ->
+                wrapText("* ${bank.bankName} ${bank.accountNumber} a.n. ${bank.accountHolder}", cols).forEach { line(it) }
+            }
+        }
+        if (extra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) {
             line(sep)
             val loyaltyTxt = buildString {
                 if (tierName.isNotBlank()) append("Member: $tierName")
@@ -629,12 +667,11 @@ object EscPosPrinterManager {
         if (settings.catatanStruk.isNotBlank()) {
             wrapText(settings.catatanStruk, cols).forEach { line(it) }
         }
-        RECEIPT_PROMO_FOOTER.lines().forEach { line(it) }
-        line("")
-        line("")
-        line("")
-        line("")
-        cmd(0x1D, 0x56, 0x42, 0x02) // GS V B 2 - feed & partial cut
+        if (extra.tampilFooterPromo) {
+            RECEIPT_PROMO_FOOTER.lines().forEach { line(it) }
+        }
+        repeat(extra.feedLinesMinimal.coerceIn(0, 3)) { line("") }
+        cmd(0x1D, 0x56, 0x42, 0x01) // GS V B 1 - minimal feed & partial cut
 
         return out.toByteArray()
     }
@@ -706,6 +743,19 @@ object EscPosPrinterManager {
         settings: StoreSettings,
         context: Context? = null
     ): ByteArray {
+        val extra = if (context != null) {
+            LocalPosExtrasStore.getReceiptExtraSettings(context)
+        } else {
+            ReceiptExtraSettings()
+        }
+        val activeBanks = if (context != null) {
+            LocalPosExtrasStore.getPaymentQrConfig(context).bankAccounts.filter { it.isActive }
+        } else {
+            emptyList()
+        }
+        val showNonCashBanks = extra.tampilInfoNonTunai &&
+            transaction.metodeBayar.contains("Non-Tunai", ignoreCase = true) &&
+            activeBanks.isNotEmpty()
         val widthPx = if (settings.kertasUkuran == "80mm") 576 else 384
         val logoBitmap = if (settings.tampilLogo && context != null) {
             loadReceiptLogoBitmap(context, settings.logoUrl)
@@ -724,6 +774,7 @@ object EscPosPrinterManager {
         val specialLabel = transaction.parseSpecialPriceLabel()
         val splitItemsTotalCount = splits.sumOf { it.items.size }
         val customer = transaction.parseCustomerName()
+        val customerPhone = transaction.parseCustomerPhone()
         val customerNote = transaction.parseCustomerNote()
         val hasAlamat = settings.tampilAlamat && settings.alamat.isNotBlank()
         val hasTelp = settings.tampilTelp && settings.noTelepon.isNotBlank()
@@ -737,24 +788,33 @@ object EscPosPrinterManager {
         val ptsDisc = transaction.parsePointsDiscount()
         val creditUsed = transaction.parseCreditUsed()
         val ptsEarned = transaction.parsePointsEarned()
+        val itemNoteHeight = if (extra.tampilCatatanItem) {
+            items.count { it.catatanKhusus.isNotBlank() && it.catatanKhusus != "Produk Custom" } * 24
+        } else 0
 
         // Hitung kebutuhan tinggi kanvas secara dinamis agar tidak pernah terpotong
         val maxHeightPx = (
-            300 +
+            320 +
                 logoBlockHeight +
+                (if (extra.headerSubtitle.isNotBlank()) 28 else 0) +
                 (if (hasAlamat) 32 else 0) +
                 (if (hasTelp) 30 else 0) +
                 (if (customer.isNotBlank()) 30 else 0) +
+                (if (extra.tampilNoWaPelanggan && customerPhone.isNotBlank()) 28 else 0) +
                 (if (customerNote.isNotBlank()) 28 else 0) +
-                (if (specialLabel.isNotBlank()) 30 else 0) +
+                (if (extra.tampilModeLayanan && (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())) 30 else 0) +
                 (if (totalDiskon > 0L) 110 else 0) +
                 (if (creditUsed > 0L) 28 else 0) +
-                (if (ptsEarned > 0 || tierName.isNotBlank()) 36 else 0) +
+                (if (extra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) 36 else 0) +
+                (if (showNonCashBanks) 34 + activeBanks.size * 24 else 0) +
+                (if (extra.tampilQrTransaksi) 150 else 0) +
                 (if (splitMeta.serviceFee > 0L) 28 else 0) +
                 (if (splitMeta.taxAmount > 0L) 28 else 0) +
                 (if (hasItemizedSplit) 0 else items.size.coerceAtLeast(1) * 76) +
+                itemNoteHeight +
                 (if (splits.isNotEmpty()) 96 + splits.size * 140 + splitItemsTotalCount * 28 else 0) +
                 (if (hasCatatan) 40 else 0) +
+                (extra.feedLinesMinimal.coerceIn(0, 3) * 18) +
                 240
             ).coerceAtLeast(520)
 
@@ -806,6 +866,10 @@ object EscPosPrinterManager {
         }
         canvas.drawText(settings.namaWarung.ifBlank { "KASIR KU" }.take(maxTextChars), cx, y, titlePaint)
         y += 28f
+        if (extra.headerSubtitle.isNotBlank()) {
+            canvas.drawText(extra.headerSubtitle.take(maxTextChars), cx, y, centerPaint)
+            y += 24f
+        }
         if (hasAlamat) {
             canvas.drawText(settings.alamat.take(maxTextChars), cx, y, centerPaint)
             y += 24f
@@ -827,12 +891,18 @@ object EscPosPrinterManager {
             canvas.drawText("Pelanggan: ${customer.take(maxTextChars - 10)}", 8f, y, leftPaint)
             y += 24f
         }
+        if (extra.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
+            canvas.drawText("WA: ${customerPhone.take(maxTextChars - 4)}", 8f, y, leftPaint)
+            y += 24f
+        }
         if (customerNote.isNotBlank()) {
             canvas.drawText("Ket: ${customerNote.take(maxTextChars - 5)}", 8f, y, leftPaint)
             y += 24f
         }
-        if (specialLabel.isNotBlank() || transaction.metodePesanan.startsWith("Harga Khusus", ignoreCase = true)) {
-            canvas.drawText("Mode: ${transaction.metodePesanan.take(maxTextChars - 6)}", 8f, y, boldLeftPaint)
+        if (extra.tampilModeLayanan &&
+            (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
+        ) {
+            canvas.drawText("Layanan: ${transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" }.take(maxTextChars - 9)}", 8f, y, boldLeftPaint)
             y += 24f
         }
         canvas.drawLine(8f, y, widthPx - 8f, y, linePaint)
@@ -932,6 +1002,13 @@ object EscPosPrinterManager {
             items.forEach { item ->
                 canvas.drawText(item.namaProduk.take(maxTextChars), 8f, y, boldLeftPaint)
                 y += 24f
+                if (extra.tampilCatatanItem &&
+                    item.catatanKhusus.isNotBlank() &&
+                    item.catatanKhusus != "Produk Custom"
+                ) {
+                    canvas.drawText("  Ket: ${item.catatanKhusus.take(maxTextChars - 6)}", 12f, y, leftPaint)
+                    y += 21f
+                }
                 if (item.diskonPerUnit > 0L && item.hargaAsli > item.hargaJual) {
                     canvas.drawText("${Formatters.number(item.qty)} ${item.satuan} x ${Formatters.rupiah(item.hargaAsli)}", 16f, y, leftPaint)
                     canvas.drawText(Formatters.rupiah(item.hargaAsli * item.qty), widthPx - 8f, y, rightPaint)
@@ -1024,7 +1101,17 @@ object EscPosPrinterManager {
                 }
             }
         }
-        if (ptsEarned > 0 || tierName.isNotBlank()) {
+        if (showNonCashBanks) {
+            canvas.drawLine(8f, y, widthPx - 8f, y, linePaint)
+            y += 24f
+            canvas.drawText("Info Transfer Non-Tunai:", 8f, y, boldLeftPaint)
+            y += 22f
+            activeBanks.forEach { bank ->
+                canvas.drawText("* ${bank.bankName} ${bank.accountNumber} a.n. ${bank.accountHolder}".take(maxTextChars), 8f, y, leftPaint)
+                y += 22f
+            }
+        }
+        if (extra.tampilInfoLoyalty && (ptsEarned > 0 || tierName.isNotBlank())) {
             canvas.drawLine(8f, y, widthPx - 8f, y, linePaint)
             y += 24f
             val loyaltyTxt = buildString {
@@ -1037,18 +1124,33 @@ object EscPosPrinterManager {
             canvas.drawText(loyaltyTxt.take(maxTextChars), cx, y, centerPaint)
             y += 22f
         }
+        if (extra.tampilQrTransaksi) {
+            val qrSize = if (widthPx >= 576) 132 else 112
+            val qrBmp = BarcodeGenerator.generateQrBitmap(transaction.idTransaksi, qrSize)
+            if (qrBmp != null) {
+                y += 6f
+                canvas.drawBitmap(qrBmp, cx - qrBmp.width / 2f, y, null)
+                y += qrBmp.height + 16f
+                qrBmp.recycle()
+                canvas.drawText(transaction.idTransaksi.takeLast(14), cx, y, centerPaint)
+                y += 14f
+            }
+        }
         canvas.drawLine(8f, y, widthPx - 8f, y, linePaint)
         y += 28f
         if (hasCatatan) {
             canvas.drawText(settings.catatanStruk.take(maxTextChars), cx, y, centerPaint)
             y += 26f
         }
-        RECEIPT_PROMO_FOOTER.lines().forEach { footerLine ->
-            canvas.drawText(footerLine, cx, y, centerPaint)
-            y += 24f
+        if (extra.tampilFooterPromo) {
+            RECEIPT_PROMO_FOOTER.lines().forEach { footerLine ->
+                canvas.drawText(footerLine, cx, y, centerPaint)
+                y += 24f
+            }
         }
 
-        val finalHeight = (y + 24f).toInt().coerceIn(1, bmp.height)
+        val feedPad = extra.feedLinesMinimal.coerceIn(0, 3) * 18f
+        val finalHeight = (y + 10f + feedPad).toInt().coerceIn(1, bmp.height)
         val cropped = Bitmap.createBitmap(bmp, 0, 0, widthPx, finalHeight)
         bmp.recycle()
         return try {
@@ -1098,7 +1200,7 @@ object EscPosPrinterManager {
             startY += bandHeight
         }
 
-        out.write(byteArrayOf(0x0A, 0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x02))
+        out.write(byteArrayOf(0x0A, 0x1D, 0x56, 0x42, 0x01))
         return out.toByteArray()
     }
 

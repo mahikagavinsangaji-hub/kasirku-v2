@@ -357,7 +357,7 @@ fun ServiceAndPrivacyNoticeDialog(
 
                 PolicyBulletCard(
                     title = "Kuota Penggunaan:",
-                    description = "Setiap akun mendapatkan alokasi 50 Rol utama dan 30 Rol cadangan secara gratis yang diperbarui setiap 3 bulan."
+                    description = "Setiap akun mendapatkan alokasi 20 Rol utama dan 10 Rol cadangan secara gratis yang diperbarui setiap 3 bulan."
                 )
 
                 PolicyBulletCard(
@@ -526,7 +526,7 @@ fun PrivacyAndTermsFullDialog(
 
                 PolicySection(
                     heading = "1. Data yang Dikumpulkan & Tujuan Penggunaan",
-                    body = "Kasir KU menyimpan informasi profil pemilik toko (nama, email, nomor telepon/WhatsApp), profil toko, katalog produk, data pelanggan toko, dan catatan transaksi kasir untuk keperluan autentikasi, pengiriman kode OTP, pencetakan struk, serta sinkronisasi layanan antar perangkat."
+                    body = "Kasir KU menyimpan informasi profil pemilik toko (nama, email, nomor telepon/WhatsApp), profil toko, katalog produk, data pelanggan/pesanan toko (nama, nomor WhatsApp, catatan pesanan, serta bukti pembayaran opsional apabila diaktifkan toko), dan catatan transaksi kasir untuk autentikasi, kode OTP, cetak struk, serta sinkronisasi antar perangkat."
                 )
                 PolicySection(
                     heading = "2. Kerahasiaan & Keamanan Data",
@@ -534,11 +534,15 @@ fun PrivacyAndTermsFullDialog(
                 )
                 PolicySection(
                     heading = "3. Kuota Rol & Pemeliharaan Akun",
-                    body = "Setiap akun memperoleh alokasi 50 Rol utama dan 30 Rol cadangan secara gratis (Rol cadangan diperbarui setiap 3 bulan). Untuk menjaga efisiensi server, akun dengan status keanggotaan dasar yang tidak mengalami pembaruan atau peningkatan status akun selama 1 tahun berturut-turut dapat dihapus otomatis."
+                    body = "Setiap akun memperoleh alokasi 20 Rol utama dan 10 Rol cadangan secara gratis (Rol cadangan diperbarui setiap 3 bulan). Untuk menjaga efisiensi server, akun dengan status keanggotaan dasar yang tidak mengalami pembaruan atau peningkatan status akun selama 1 tahun berturut-turut dapat dihapus otomatis."
                 )
                 PolicySection(
                     heading = "4. Penghapusan Akun & Data Mandiri",
                     body = "Anda berhak menghapus akun, melepaskan email & nomor HP terdaftar, serta menghapus seluruh data toko kapan saja melalui menu Pengaturan -> Hapus / Reset Akun (dengan verifikasi OTP email) atau melalui halaman web Penghapusan Akun resmi kami."
+                )
+                PolicySection(
+                    heading = "5. Pembayaran QRIS & Transfer Bank (Khusus Transaksi Fisik Toko)",
+                    body = "Metode pembayaran Non-Tunai (QRIS dan Transfer Bank) di dalam aplikasi Kasir KU hanya digunakan untuk mencatat dan menyelesaikan transaksi pembelian barang, jasa, atau reservasi fisik secara langsung antara pelanggan dan toko/merchant pengguna. Fitur ini tidak digunakan untuk pembelian fitur digital aplikasi, langganan aplikasi, maupun kuota Rol."
                 )
 
                 OutlinedButton(

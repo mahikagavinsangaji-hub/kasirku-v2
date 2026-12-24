@@ -44,24 +44,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.KasirDatabase
 import com.example.domain.model.QUICK_CASH_NOMINALS
 import com.example.domain.model.TransactionRecord
 import com.example.domain.model.addQuickCashNominal
 import com.example.ui.components.EditTransactionDialog
+import com.example.ui.components.QueueV2BoardContent
 import com.example.ui.components.ReceiptPreviewDialog
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DangerRedContainer
@@ -81,13 +88,27 @@ import com.example.ui.viewmodel.KasirViewModel
 import com.example.util.Formatters
 
 @Composable
-fun PendingOrdersScreen(viewModel: KasirViewModel) {
+fun PendingOrdersScreen(
+    viewModel: KasirViewModel,
+    focusOrderId: String? = null,
+    onClearFocus: () -> Unit = {}
+) {
+    val context = LocalContext.current
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
+    val queueDao = remember(context) { KasirDatabase.getInstance(context).queueV2Dao() }
+    val queueOrders by queueDao.observeActiveQueueOrders().collectAsStateWithLifecycle(initialValue = emptyList())
 
     val pendingOrders = remember(transactions) {
         transactions.filter {
             it.status.equals("Pending", true) || it.status.equals("Hutang", true)
+        }
+    }
+
+    var activeTab by remember { mutableIntStateOf(if (!focusOrderId.isNullOrBlank()) 1 else 0) }
+    LaunchedEffect(focusOrderId) {
+        if (!focusOrderId.isNullOrBlank()) {
+            activeTab = 1
         }
     }
 
@@ -107,6 +128,34 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
             .fillMaxSize()
             .background(SlateBackground)
     ) {
+        Surface(color = PureWhite, shadowElevation = 2.dp) {
+            TabRow(
+                selectedTabIndex = activeTab,
+                containerColor = PureWhite,
+                contentColor = PrimaryBlue
+            ) {
+                Tab(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    text = { Text("POS & Hutang (${Formatters.number(pendingOrders.size)})", maxLines = 1) },
+                    modifier = Modifier.testTag("pending_tab_pos")
+                )
+                Tab(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    text = { Text("Antrean Online (${Formatters.number(queueOrders.size)})", maxLines = 1) },
+                    modifier = Modifier.testTag("pending_tab_online_v2")
+                )
+            }
+        }
+
+        if (activeTab == 1) {
+            QueueV2BoardContent(
+                focusOrderId = focusOrderId,
+                onClearFocus = onClearFocus,
+                onFeedback = { msg -> viewModel.emitMessage(msg) }
+            )
+        } else {
         Surface(color = PureWhite, shadowElevation = 2.dp) {
             Column(
                 modifier = Modifier
@@ -408,14 +457,15 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
                 }
             }
         }
+        }
     }
 
-    if (settlingOrder != null) {
+    settlingOrder?.let { orderToSettle ->
         SettleOrderDialog(
-            order = settlingOrder!!,
+            order = orderToSettle,
             onDismiss = { settlingOrder = null },
             onConfirm = { method, paid ->
-                viewModel.settlePendingOrder(settlingOrder!!, method, paid) { completed ->
+                viewModel.settlePendingOrder(orderToSettle, method, paid) { completed ->
                     settlingOrder = null
                     receiptToShow = completed
                 }
@@ -423,9 +473,9 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
         )
     }
 
-    if (editingOrder != null) {
+    editingOrder?.let { orderToEdit ->
         EditTransactionDialog(
-            transaction = editingOrder!!,
+            transaction = orderToEdit,
             onDismiss = { editingOrder = null },
             onSave = { updated ->
                 viewModel.updatePendingOrder(updated) {
@@ -435,8 +485,7 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
         )
     }
 
-    if (deletingSingleOrder != null) {
-        val target = deletingSingleOrder!!
+    deletingSingleOrder?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingSingleOrder = null },
             title = { Text("Hapus Pesanan?") },
@@ -482,12 +531,12 @@ fun PendingOrdersScreen(viewModel: KasirViewModel) {
         )
     }
 
-    if (receiptToShow != null) {
+    receiptToShow?.let { receipt ->
         ReceiptPreviewDialog(
-            transaction = receiptToShow!!,
+            transaction = receipt,
             settings = storeSettings,
             onDismiss = { receiptToShow = null },
-            onPrintClick = { viewModel.printTransactionReceipt(receiptToShow!!) }
+            onPrintClick = { viewModel.printTransactionReceipt(receipt) }
         )
     }
 }
@@ -574,6 +623,13 @@ private fun SettleOrderDialog(
                             )
                         )
                     }
+                }
+                if (paymentMethod == "Non-Tunai") {
+                    Text(
+                        text = "Non-Tunai (QRIS / Transfer Bank) khusus untuk transaksi barang, jasa, atau reservasi fisik toko.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PrimaryBlue
+                    )
                 }
                 OutlinedTextField(
                     value = paidText,

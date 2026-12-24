@@ -9,8 +9,8 @@
     RewriteRule ^(.*)$ index.php?route=$1 [L,QSA]
 </IfModule>
 
-# Blokir akses langsung ke config.php dari browser
-<FilesMatch "^(config\.php|config\.example\.php)$">
+# Blokir akses langsung ke file konfigurasi, maintenance flag, & backup dari browser
+<FilesMatch "^(config\.php|config\.local\.php|config\.example\.php|maintenance\.flag|.*\.(bak|old|orig|sql))$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

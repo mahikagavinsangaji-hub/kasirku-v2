@@ -555,6 +555,7 @@ class AuthViewModel(
             _showPostLoginProfileDialog.value = false
             _showServicePrivacyNoticeDialog.value = false
             _pendingPolicyNoticeAfterProfile.value = false
+            runCatching { com.example.sync.QueueV2SyncManager.deactivateFcmOnLogout(context) }
             repository.logoutDeviceSession()
             sessionPrefs.clearUserSession()
             if (remainingOutbox > 0) {
