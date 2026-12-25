@@ -93,6 +93,8 @@ fun TableQrManagerScreen(viewModel: KasirViewModel) {
     val context = LocalContext.current
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
     val apiBaseUrl by viewModel.apiBaseUrl.collectAsStateWithLifecycle()
+    val hostingStoreIdFromToken by viewModel.hostingStoreIdFromToken.collectAsStateWithLifecycle()
+    val rollState by viewModel.rollState.collectAsStateWithLifecycle()
 
     var tables by remember { mutableStateOf(LocalPosExtrasStore.getTables(context)) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -104,8 +106,15 @@ fun TableQrManagerScreen(viewModel: KasirViewModel) {
     val outletSlug = remember(storeName) {
         storeName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "outlet" }
     }
-    val takeAwayUrl = remember(baseOrderUrl, outletSlug) {
-        "$baseOrderUrl/order?outlet=${URLEncoder.encode(outletSlug, "UTF-8")}&mode=TAKE_AWAY"
+    val hostingStoreId = remember(context) { LocalPosExtrasStore.getHostingStoreId(context) }
+    val outletKey = remember(hostingStoreId, hostingStoreIdFromToken, rollState.storeId, outletSlug) {
+        hostingStoreId
+            .ifBlank { hostingStoreIdFromToken.trim() }
+            .ifBlank { rollState.storeId.orEmpty().trim() }
+            .ifBlank { outletSlug }
+    }
+    val takeAwayUrl = remember(baseOrderUrl, outletKey) {
+        "$baseOrderUrl/order?outlet=${URLEncoder.encode(outletKey, "UTF-8")}&mode=TAKE_AWAY"
     }
 
     LazyColumn(
@@ -177,7 +186,7 @@ fun TableQrManagerScreen(viewModel: KasirViewModel) {
         // Daftar Meja 1, Meja 2, dst.
         items(tables, key = { it.tableCode }) { table ->
             val tableUrl = table.serverQrUrl.ifBlank {
-                "$baseOrderUrl/order?outlet=${URLEncoder.encode(outletSlug, "UTF-8")}&mode=DINE_IN&table=${URLEncoder.encode(table.tableCode, "UTF-8")}&v=${table.tokenVersion}"
+                "$baseOrderUrl/order?outlet=${URLEncoder.encode(outletKey, "UTF-8")}&mode=DINE_IN&table=${URLEncoder.encode(table.tableCode, "UTF-8")}&v=${table.tokenVersion}"
             }
             QrCardTile(
                 storeName = storeName,

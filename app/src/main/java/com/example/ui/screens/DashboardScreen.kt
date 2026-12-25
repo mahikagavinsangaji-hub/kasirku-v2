@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Loyalty
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
@@ -131,6 +133,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberContainer
+import com.example.ui.theme.rememberResponsiveSpec
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.util.Formatters
 import java.text.SimpleDateFormat
@@ -213,16 +216,11 @@ fun DashboardScreen(
 
     var cashFlowInitialType by remember { mutableStateOf<String?>(null) }
     var activeBreakdownType by remember { mutableStateOf<SaldoBreakdownType?>(null) }
+    var showTutupKasirDialog by remember { mutableStateOf(false) }
     var showSaldo by remember { mutableStateOf(true) }
+    val responsiveSpec = rememberResponsiveSpec()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SlateBackground)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val saldoCardBlock: @Composable () -> Unit = {
         // Kartu Ringkasan Saldo (Klik untuk Rekapitulasi per Role)
         Card(
             shape = RoundedCornerShape(18.dp),
@@ -406,49 +404,74 @@ fun DashboardScreen(
                 }
             }
         }
+    }
 
-        // Action Row: Pemasukan (Kas Masuk) & Pengeluaran (Kas Keluar) ukuran ringkas
+    val actionRowBlock: @Composable () -> Unit = {
+        // Action Row: Kas Masuk | Tutup Kasir | Kas Keluar
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Button(
                 onClick = { cashFlowInitialType = "Masuk" },
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("dashboard_cash_in_button"),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Kas Masuk", maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Kas Masuk", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            }
+
+            OutlinedButton(
+                onClick = { showTutupKasirDialog = true },
+                modifier = Modifier
+                    .weight(0.95f)
+                    .heightIn(min = 48.dp)
+                    .testTag("dashboard_tutup_kasir_button"),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.2.dp, PrimaryBlue),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = PrimaryBlueContainer.copy(alpha = 0.45f),
+                    contentColor = PrimaryBlue
+                ),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                Icon(Icons.Default.LockClock, contentDescription = "Tutup Kasir", modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Tutup Kasir", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
 
             Button(
                 onClick = { cashFlowInitialType = "Keluar" },
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("dashboard_cash_out_button"),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Kas Keluar", maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Kas Keluar", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
 
-        // Quick Access Header (Maksimal 4 menu terkonfigurasi)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    val quickAccessBlock: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Quick Access Header (Maksimal 4 menu terkonfigurasi)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             Text(
                 text = "Menu Akses Cepat",
                 style = MaterialTheme.typography.titleMedium,
@@ -501,34 +524,88 @@ fun DashboardScreen(
                 }
             }
         }
-
-        // Aesthetic Responsive Sales & Expense Trend Chart visible comfortably on Dashboard
-        SalesTrendChartCard(
-            transactions = transactions,
-            cashFlows = cashFlows
-        )
+        }
     }
 
-    if (activeBreakdownType != null) {
+    if (responsiveSpec.isLandscape && responsiveSpec.windowWidthDp >= 560.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SlateBackground)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier.weight(0.48f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    saldoCardBlock()
+                    actionRowBlock()
+                }
+                Column(
+                    modifier = Modifier.weight(0.52f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    quickAccessBlock()
+                }
+            }
+            SalesTrendChartCard(
+                transactions = transactions,
+                cashFlows = cashFlows
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SlateBackground)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            saldoCardBlock()
+            actionRowBlock()
+            quickAccessBlock()
+            SalesTrendChartCard(
+                transactions = transactions,
+                cashFlows = cashFlows
+            )
+        }
+    }
+
+    activeBreakdownType?.let { breakdownType ->
         val breakdownRows = remember(users, transactions, cashFlows) {
             computeRoleBreakdowns(users, transactions, cashFlows)
         }
         RoleBreakdownBottomSheet(
-            type = activeBreakdownType!!,
+            type = breakdownType,
             rows = breakdownRows,
             onDismiss = { activeBreakdownType = null }
         )
     }
 
-    if (cashFlowInitialType != null) {
+    cashFlowInitialType?.let { initialType ->
         CashFlowBottomSheet(
-            initialType = cashFlowInitialType!!,
+            initialType = initialType,
             onDismiss = { cashFlowInitialType = null },
             onSave = { metode, nominal, jenis, tanggal, waktu, keterangan ->
                 viewModel.addCashFlow(metode, nominal, jenis, tanggal, waktu, keterangan) {
                     cashFlowInitialType = null
                 }
             }
+        )
+    }
+
+    if (showTutupKasirDialog) {
+        TutupKasirDialog(
+            viewModel = viewModel,
+            onDismiss = { showTutupKasirDialog = false }
         )
     }
 }

@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -87,6 +89,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -109,6 +112,7 @@ import com.example.ui.components.playBarcodeFeedback
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.OnBrandWhite
 import com.example.ui.theme.PrimaryBlue
+import com.example.ui.theme.PrimaryBlueContainer
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SlateBackground
 import com.example.ui.theme.SlateBorder
@@ -138,6 +142,7 @@ fun ProductManagementScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Semua") }
+    var showCategoryFilter by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var deletingSingle by remember { mutableStateOf<Product?>(null) }
@@ -323,33 +328,65 @@ fun ProductManagementScreen(
                     }
                 }
 
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cari produk, kategori, atau barcode...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("product_search_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                LazyRow(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("product_category_filter_row")
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(filterCategories, key = { it }) { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat) },
-                            modifier = Modifier.testTag("product_filter_cat_$cat"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlue,
-                                selectedLabelColor = OnBrandWhite
-                            )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Cari produk, kategori, atau barcode...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("product_search_input"),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    val hasActiveCat = selectedCategory != "Semua"
+                    OutlinedButton(
+                        onClick = { showCategoryFilter = !showCategoryFilter },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.2.dp, if (showCategoryFilter || hasActiveCat) PrimaryBlue else SlateBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (showCategoryFilter || hasActiveCat) PrimaryBlueContainer else PureWhite,
+                            contentColor = if (showCategoryFilter || hasActiveCat) PrimaryBlue else SlateTextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .heightIn(min = 50.dp)
+                            .testTag("product_toggle_filter_button")
+                    ) {
+                        Icon(Icons.Default.FilterList, contentDescription = "Filter Kategori", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (hasActiveCat) selectedCategory else "Filter",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+
+                AnimatedVisibility(visible = showCategoryFilter) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("product_category_filter_row")
+                    ) {
+                        items(filterCategories, key = { it }) { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = cat },
+                                label = { Text(cat) },
+                                modifier = Modifier.testTag("product_filter_cat_$cat"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryBlue,
+                                    selectedLabelColor = OnBrandWhite
+                                )
+                            )
+                        }
                     }
                 }
 

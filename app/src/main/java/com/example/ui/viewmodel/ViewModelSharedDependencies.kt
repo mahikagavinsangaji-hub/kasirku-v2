@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import com.example.BuildConfig
 import com.example.data.local.KasirDatabase
+import com.example.data.local.LocalPosExtrasStore
 import com.example.data.local.SessionPreferences
 import com.example.data.local.StoreProfileBackup
 import com.example.data.remote.KasirRepository
@@ -188,6 +189,16 @@ class KasirUiCoordinator(
 
     val apiBaseUrl: StateFlow<String> = sessionPrefs.apiBaseUrlFlow
         .stateIn(scope, SharingStarted.Eagerly, PrivateApiClient.resolveDefaultBaseUrl())
+
+    val hostingStoreIdFromToken: StateFlow<String> = sessionPrefs.apiAuthTokenFlow
+        .map { token ->
+            val fromToken = LocalPosExtrasStore.extractStoreIdFromJwt(token)
+            if (fromToken.isNotBlank() && LocalPosExtrasStore.getHostingStoreId(context).isBlank()) {
+                LocalPosExtrasStore.saveHostingStoreId(context, fromToken)
+            }
+            fromToken
+        }
+        .stateIn(scope, SharingStarted.Eagerly, LocalPosExtrasStore.getHostingStoreId(context))
 
     val apiClientKey: StateFlow<String> = sessionPrefs.apiClientKeyFlow
         .map { saved ->

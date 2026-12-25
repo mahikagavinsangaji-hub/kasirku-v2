@@ -10,6 +10,14 @@ Options -Indexes
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
 
     # =====================================================================
+    # MENU WEB & SELF-ORDER PELANGGAN (/kasirku/order dan /kasirku/menu)
+    # =====================================================================
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^order/?$ order.php [L,QSA]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^menu/?$ order.php [L,QSA]
+
+    # =====================================================================
     # PENGATUR VERSI API (TUKAR 'v1' <-> 'v2' CUKUP DI 1 BARIS DI BAWAH!)
     # - /kasirku/api/...  -> diarahkan ke versi aktif (default: v1)
     # - /kasirku/v1/...   -> akses langsung versi v1 (tes / APK lama)

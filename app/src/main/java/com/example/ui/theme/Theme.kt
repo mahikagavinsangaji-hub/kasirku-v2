@@ -80,8 +80,8 @@ fun KasirKuTheme(
 ) {
     applyKasirColorPalette(darkTheme)
     BoxWithConstraints {
-        val responsiveSpec = remember(maxWidth) {
-            resolveKasirResponsiveSpec(maxWidth)
+        val responsiveSpec = remember(maxWidth, maxHeight) {
+            resolveKasirResponsiveSpec(maxWidth, maxHeight)
         }
         val responsiveTypography = remember(responsiveSpec) {
             KasirTypography.scaledFor(responsiveSpec)

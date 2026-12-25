@@ -114,6 +114,7 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
     val pendingSyncCount: StateFlow<Int> get() = coordinator.pendingSyncCount
     val syncStatus: StateFlow<SyncStatus> get() = coordinator.syncStatus
     val apiBaseUrl: StateFlow<String> get() = coordinator.apiBaseUrl
+    val hostingStoreIdFromToken: StateFlow<String> get() = coordinator.hostingStoreIdFromToken
     val apiClientKey: StateFlow<String> get() = coordinator.apiClientKey
     val serverConnectionStatus: StateFlow<ServerConnectionStatus> get() = coordinator.serverConnectionStatus
     val isDarkTheme: StateFlow<Boolean> get() = coordinator.isDarkTheme

@@ -144,7 +144,7 @@ object WebMenuHtmlBuilder {
                     put("unit", prod.satuan.ifBlank { "pcs" })
                     put("desc", ov.webDescription.trim())
                     put("badge", ov.badge.trim())
-                    put("soldOut", ov.soldOut || prod.stok <= 0.0)
+                    put("soldOut", ov.soldOut || (!prod.isUnlimitedStock && prod.stok <= 0))
                     put("img", if (prod.fotoUrl.trim().startsWith("https://", ignoreCase = true)) prod.fotoUrl.trim() else "")
                     put("initials", initials)
                 }
@@ -259,13 +259,20 @@ object WebMenuHtmlBuilder {
     border-radius: 999px;
     font-weight: 500;
   }
+  .mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+  }
   .mode-switch {
     display: inline-flex;
+    flex-wrap: wrap;
     background: var(--surface-alt);
     padding: 4px;
     border-radius: 999px;
     border: 1px solid var(--border);
-    margin-top: 16px;
     gap: 4px;
   }
   .mode-btn {
@@ -274,15 +281,135 @@ object WebMenuHtmlBuilder {
     color: var(--muted);
     font-size: 12.5px;
     font-weight: 600;
-    padding: 8px 16px;
+    padding: 8px 14px;
     border-radius: 999px;
     cursor: pointer;
     transition: all 0.18s ease;
+    white-space: nowrap;
   }
   .mode-btn.active {
     background: var(--accent);
     color: var(--accent-ink);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  }
+  .header-cart-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--accent);
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+  .header-cart-btn.has-items {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .cart-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .header-cart-btn:not(.has-items) .cart-badge-pill {
+    background: var(--surface-alt);
+    color: var(--accent);
+  }
+  .inline-cart {
+    display: none;
+    margin: 12px 20px 0;
+    background: var(--surface);
+    border: 1.5px solid var(--accent);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+  .inline-cart.show { display: block; }
+  .inline-cart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    gap: 8px;
+  }
+  .inline-cart-head h3 {
+    margin: 0;
+    font-family: Georgia, serif;
+    font-size: 18px;
+    color: var(--ink);
+  }
+  .inline-cart-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .cart-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .cart-item-info {
+    flex: 1;
+    min-width: 0;
+  }
+  .cart-item-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .cart-item-price {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .cart-total-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 12px;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .cart-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .btn-outline-sm {
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--ink);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary-sm {
+    flex: 1;
+    border: none;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
   }
   .toolbar {
     position: sticky;
@@ -350,6 +477,11 @@ object WebMenuHtmlBuilder {
     gap: 12px;
     padding: 6px 20px 20px;
   }
+  @media (min-width: 680px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   .card {
     display: flex;
     gap: 14px;
@@ -369,13 +501,23 @@ object WebMenuHtmlBuilder {
     display: flex;
     align-items: center;
     justify-content: center;
+    text-align: center;
+    padding: 6px;
     overflow: hidden;
     font-family: Georgia, serif;
     font-size: 22px;
     font-weight: 700;
     color: var(--accent);
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     border: 1px solid var(--border);
+    line-height: 1.15;
+    word-break: break-word;
+  }
+  .thumb.text-name {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0;
   }
   .thumb img {
     width: 100%;
@@ -497,81 +639,11 @@ object WebMenuHtmlBuilder {
     border-radius: 18px;
     margin: 8px 20px;
   }
-  .cart-bar {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%);
-    bottom: 14px;
-    width: calc(100% - 28px);
-    max-width: ${if (isWidePreview) "620px" else "402px"};
-    background: var(--accent);
-    color: var(--accent-ink);
-    border-radius: 18px;
-    padding: 13px 18px;
-    display: none;
-    align-items: center;
-    justify-content: space-between;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
-    z-index: 40;
-  }
-  .cart-bar.show { display: flex; }
-  .cart-meta { display: flex; flex-direction: column; }
-  .cart-count { font-size: 11px; opacity: 0.8; letter-spacing: 0.04em; text-transform: uppercase; }
-  .cart-total { font-size: 16px; font-weight: 800; }
-  .cart-cta {
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    color: var(--accent-ink);
-    padding: 8px 14px;
-    border-radius: 12px;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-  }
   .note-footer {
     text-align: center;
     font-size: 11px;
     color: var(--muted);
-    padding: 14px 20px 26px;
-  }
-  .modal-bg {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    display: none;
-    align-items: flex-end;
-    justify-content: center;
-    z-index: 50;
-  }
-  .modal-bg.show { display: flex; }
-  .modal {
-    width: 100%;
-    max-width: 480px;
-    background: var(--surface);
-    color: var(--ink);
-    border-radius: 22px 22px 0 0;
-    padding: 20px;
-    max-height: 75vh;
-    overflow-y: auto;
-  }
-  .modal h3 { margin: 0 0 12px; font-family: Georgia, serif; font-size: 20px; }
-  .summary-row {
-    display: flex;
-    justify-content: space-between;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
-    font-size: 13.5px;
-  }
-  .close-btn {
-    width: 100%;
-    margin-top: 14px;
-    padding: 12px;
-    border-radius: 12px;
-    border: none;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-weight: 700;
-    cursor: pointer;
+    padding: 14px 20px 32px;
   }
 </style>
 </head>
@@ -585,8 +657,31 @@ object WebMenuHtmlBuilder {
       ${if (openHours.isNotBlank()) """<span class="meta-pill">$openHours</span>""" else ""}
       ${if (address.isNotBlank()) """<span class="meta-pill">$address</span>""" else ""}
     </div>
-    ${if (modeButtonsHtml.isNotBlank()) """<div class="mode-switch">$modeButtonsHtml</div>""" else ""}
+    <div class="mode-row">
+      ${if (modeButtonsHtml.isNotBlank()) """<div class="mode-switch">$modeButtonsHtml</div>""" else ""}
+      <button id="headerCartBtn" class="header-cart-btn" type="button">
+        <span>Keranjang</span>
+        <span id="headerCartBadge" class="cart-badge-pill">0</span>
+      </button>
+    </div>
   </header>
+
+  <section id="inlineCartPanel" class="inline-cart" aria-live="polite">
+    <div class="inline-cart-head">
+      <h3>Keranjang &amp; Rincian Pesanan</h3>
+      <button id="closeCartBtn" class="btn-outline-sm" type="button">Tutup</button>
+    </div>
+    <div id="cartModeLabel" class="inline-cart-sub"></div>
+    <div id="cartItemsList"></div>
+    <div class="cart-total-row">
+      <span>Estimasi Total</span>
+      <span id="cartPanelTotal">Rp 0</span>
+    </div>
+    <div class="cart-actions">
+      <button id="clearCartBtn" class="btn-outline-sm" type="button">Kosongkan</button>
+      <button id="hideCartBtn" class="btn-primary-sm" type="button">Lanjut Pilih Menu</button>
+    </div>
+  </section>
 
   <div class="toolbar">
     <div class="search-wrap">
@@ -601,27 +696,6 @@ object WebMenuHtmlBuilder {
 
   <div class="note-footer">
     Pratinjau katalog fisik toko • Perubahan produk dapat diatur lewat menu <strong>Atur Produk Menu Web</strong>.
-  </div>
-</div>
-
-<div id="cartBar" class="cart-bar">
-  <div class="cart-meta">
-    <span id="cartCount" class="cart-count">0 item</span>
-    <span id="cartTotal" class="cart-total">Rp 0</span>
-  </div>
-  <button id="viewCartBtn" class="cart-cta" type="button">Ringkasan</button>
-</div>
-
-<div id="modalBg" class="modal-bg">
-  <div class="modal">
-    <h3>Ringkasan Pesanan</h3>
-    <div id="modalMode" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
-    <div id="modalList"></div>
-    <div class="summary-row" style="font-weight:800;border:none;font-size:15px;">
-      <span>Estimasi Total</span>
-      <span id="modalTotal">Rp 0</span>
-    </div>
-    <button id="closeModalBtn" class="close-btn" type="button">Tutup Pratinjau</button>
   </div>
 </div>
 
@@ -684,17 +758,24 @@ object WebMenuHtmlBuilder {
     filtered.forEach(function(item) {
       var card = makeEl("article", "card" + (item.soldOut ? " sold" : ""));
       var thumb = makeEl("div", "thumb");
+      function applyThumbText() {
+        thumb.innerHTML = "";
+        if (item.name && item.name.length <= 22) {
+          thumb.classList.add("text-name");
+          thumb.textContent = item.name;
+        } else {
+          thumb.classList.remove("text-name");
+          thumb.textContent = item.initials;
+        }
+      }
       if (item.img && item.img.indexOf("https://") === 0) {
         var img = document.createElement("img");
         img.src = item.img;
         img.alt = item.name;
-        img.onerror = function() {
-          thumb.innerHTML = "";
-          thumb.textContent = item.initials;
-        };
+        img.onerror = applyThumbText;
         thumb.appendChild(img);
       } else {
-        thumb.textContent = item.initials;
+        applyThumbText();
       }
       card.appendChild(thumb);
 
@@ -762,23 +843,73 @@ object WebMenuHtmlBuilder {
     });
   }
 
+  var cartOpen = false;
+
   function renderCart() {
     var totalItems = 0;
     var totalPrice = 0;
+    var listEl = document.getElementById("cartItemsList");
+    listEl.innerHTML = "";
+
     Object.keys(cart).forEach(function(id) {
       var prod = PRODUCTS.find(function(p) { return p.id === id; });
-      if (prod) {
-        totalItems += cart[id];
-        totalPrice += cart[id] * prod.price;
-      }
+      if (!prod) return;
+      var qty = cart[id];
+      var sub = qty * prod.price;
+      totalItems += qty;
+      totalPrice += sub;
+
+      var row = makeEl("div", "cart-item-row");
+      var info = makeEl("div", "cart-item-info");
+      info.appendChild(makeEl("div", "cart-item-name", prod.name));
+      info.appendChild(makeEl("div", "cart-item-price", rupiah(prod.price) + " × " + qty + " = " + rupiah(sub)));
+      row.appendChild(info);
+
+      var qBox = makeEl("div", "qty-box");
+      var minus = makeEl("button", "qty-btn", "−");
+      minus.type = "button";
+      minus.addEventListener("click", function() {
+        cart[id] = Math.max(0, (cart[id] || 0) - 1);
+        if (cart[id] === 0) delete cart[id];
+        renderGrid();
+        renderCart();
+      });
+      var val = makeEl("span", "qty-val", String(qty));
+      var plus = makeEl("button", "qty-btn", "+");
+      plus.type = "button";
+      plus.addEventListener("click", function() {
+        cart[id] = (cart[id] || 0) + 1;
+        renderGrid();
+        renderCart();
+      });
+      qBox.appendChild(minus);
+      qBox.appendChild(val);
+      qBox.appendChild(plus);
+      row.appendChild(qBox);
+      listEl.appendChild(row);
     });
-    var bar = document.getElementById("cartBar");
+
+    if (totalItems === 0) {
+      listEl.appendChild(makeEl("div", "inline-cart-sub", "Keranjang masih kosong. Klik '+ Tambah' pada produk di bawah."));
+    }
+
+    var badge = document.getElementById("headerCartBadge");
+    var headerBtn = document.getElementById("headerCartBtn");
+    badge.textContent = String(totalItems);
     if (totalItems > 0) {
-      bar.classList.add("show");
-      document.getElementById("cartCount").textContent = totalItems + " item • " + serviceMode;
-      document.getElementById("cartTotal").textContent = rupiah(totalPrice);
+      headerBtn.classList.add("has-items");
     } else {
-      bar.classList.remove("show");
+      headerBtn.classList.remove("has-items");
+    }
+
+    document.getElementById("cartModeLabel").textContent = "Mode Layanan: " + serviceMode + " • " + totalItems + " item";
+    document.getElementById("cartPanelTotal").textContent = rupiah(totalPrice);
+
+    var panel = document.getElementById("inlineCartPanel");
+    if (cartOpen) {
+      panel.classList.add("show");
+    } else {
+      panel.classList.remove("show");
     }
   }
 
@@ -798,27 +929,31 @@ object WebMenuHtmlBuilder {
     });
   });
 
-  document.getElementById("viewCartBtn").addEventListener("click", function() {
-    var list = document.getElementById("modalList");
-    list.innerHTML = "";
-    var total = 0;
-    Object.keys(cart).forEach(function(id) {
-      var prod = PRODUCTS.find(function(p) { return p.id === id; });
-      if (!prod) return;
-      var sub = prod.price * cart[id];
-      total += sub;
-      var row = makeEl("div", "summary-row");
-      row.appendChild(makeEl("span", "", cart[id] + "× " + prod.name));
-      row.appendChild(makeEl("strong", "", rupiah(sub)));
-      list.appendChild(row);
-    });
-    document.getElementById("modalMode").textContent = "Mode Layanan: " + serviceMode;
-    document.getElementById("modalTotal").textContent = rupiah(total);
-    document.getElementById("modalBg").classList.add("show");
+  document.getElementById("headerCartBtn").addEventListener("click", function() {
+    cartOpen = !cartOpen;
+    renderCart();
+    if (cartOpen) {
+      var panel = document.getElementById("inlineCartPanel");
+      if (panel && panel.scrollIntoView) {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
   });
 
-  document.getElementById("closeModalBtn").addEventListener("click", function() {
-    document.getElementById("modalBg").classList.remove("show");
+  document.getElementById("closeCartBtn").addEventListener("click", function() {
+    cartOpen = false;
+    renderCart();
+  });
+
+  document.getElementById("hideCartBtn").addEventListener("click", function() {
+    cartOpen = false;
+    renderCart();
+  });
+
+  document.getElementById("clearCartBtn").addEventListener("click", function() {
+    cart = {};
+    renderGrid();
+    renderCart();
   });
 
   renderCats();

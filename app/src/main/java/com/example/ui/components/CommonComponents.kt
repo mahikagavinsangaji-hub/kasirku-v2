@@ -38,6 +38,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -108,6 +109,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -260,6 +262,81 @@ fun UserAvatar(
     }
 }
 
+private fun computeProductInitials(name: String): String {
+    val words = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        words.isEmpty() -> "KU"
+        words.size == 1 -> words[0].take(2).uppercase()
+        else -> words.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+    }.ifEmpty { "KU" }
+}
+
+@Composable
+private fun ProductTextFallback(
+    name: String,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier
+) {
+    val cleanName = name.trim().ifBlank { "Produk" }
+    val initials = remember(cleanName) { computeProductInitials(cleanName) }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        PrimaryBlueContainer.copy(alpha = 0.92f),
+                        PureWhite
+                    )
+                )
+            )
+            .border(1.dp, SlateBorder.copy(alpha = 0.78f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        val minDimDp = minOf(maxWidth.value, maxHeight.value)
+        val widthDp = maxWidth.value
+        val showFullName = (widthDp >= 72f && cleanName.length <= 24) ||
+            (widthDp >= 52f && cleanName.length <= 12) ||
+            (widthDp >= 44f && cleanName.length <= 7)
+
+        if (showFullName) {
+            val baseFont = when {
+                cleanName.length <= 7 -> minDimDp * 0.21f
+                cleanName.length <= 12 -> minDimDp * 0.165f
+                cleanName.length <= 18 -> minDimDp * 0.145f
+                else -> minDimDp * 0.125f
+            }
+            val fontSize = baseFont.coerceIn(9.5f, 15.5f).sp
+            val lineHeight = (fontSize.value * 1.18f).sp
+            Text(
+                text = cleanName,
+                color = PrimaryBlueDark,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = if (minDimDp >= 64f) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (widthDp >= 72f) 6.dp else 4.dp, vertical = 4.dp)
+            )
+        } else {
+            val initialsFont = (minDimDp * 0.34f).coerceIn(13f, 32f).sp
+            Text(
+                text = initials,
+                color = PrimaryBlueDark,
+                fontSize = initialsFont,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 @Composable
 fun ProductThumbnail(
     fotoUrl: String,
@@ -281,67 +358,34 @@ fun ProductThumbnail(
                 contentScale = ContentScale.Crop
             )
         } else {
-            val modelData: Any = when {
-                cleanUrl.startsWith("/") -> File(cleanUrl)
-                cleanUrl.startsWith("file://", ignoreCase = true) -> {
-                    Uri.parse(cleanUrl).path?.let { File(it) } ?: cleanUrl
+            var imageFailed by remember(cleanUrl) { mutableStateOf(false) }
+            if (imageFailed) {
+                ProductTextFallback(name = name, shape = shape, modifier = modifier)
+            } else {
+                val modelData: Any = when {
+                    cleanUrl.startsWith("/") -> File(cleanUrl)
+                    cleanUrl.startsWith("file://", ignoreCase = true) -> {
+                        Uri.parse(cleanUrl).path?.let { File(it) } ?: cleanUrl
+                    }
+                    else -> cleanUrl
                 }
-                else -> cleanUrl
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(modelData)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "Foto produk $name",
+                    onError = { imageFailed = true },
+                    modifier = modifier
+                        .clip(shape)
+                        .background(SlateSurfaceVariant)
+                        .border(1.dp, SlateBorder.copy(alpha = 0.7f), shape),
+                    contentScale = ContentScale.Crop
+                )
             }
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(modelData)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "Foto produk $name",
-                placeholder = painterResource(R.drawable.ic_launcher_logo),
-                error = painterResource(R.drawable.ic_launcher_logo),
-                fallback = painterResource(R.drawable.ic_launcher_logo),
-                modifier = modifier
-                    .clip(shape)
-                    .background(SlateSurfaceVariant)
-                    .border(1.dp, SlateBorder.copy(alpha = 0.7f), shape),
-                contentScale = ContentScale.Crop
-            )
         }
     } else {
-        val initials = name.trim().split(" ")
-            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-            .take(2)
-            .joinToString("")
-            .ifEmpty { "KU" }
-        Box(
-            modifier = modifier
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            PrimaryBlueContainer.copy(alpha = 0.9f),
-                            PureWhite
-                        )
-                    )
-                )
-                .border(1.dp, SlateBorder.copy(alpha = 0.75f), shape),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Store,
-                    contentDescription = name,
-                    tint = PrimaryBlueDark.copy(alpha = 0.75f),
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = initials,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = PrimaryBlue
-                )
-            }
-        }
+        ProductTextFallback(name = name, shape = shape, modifier = modifier)
     }
 }
 
@@ -649,6 +693,7 @@ fun CameraBarcodeScannerDialog(
     onDismiss: () -> Unit,
     scannerSettings: ScannerSettings = ScannerSettings(),
     allowContinuous: Boolean = false,
+    onContinuousCodeDetected: ((String) -> Unit)? = null,
     onCodeDetected: (String) -> Unit
 ) {
     KeepScreenOnDuringTransaction()
@@ -666,6 +711,7 @@ fun CameraBarcodeScannerDialog(
     var continuousMode by remember(scannerSettings.continuousScan, allowContinuous) {
         mutableStateOf(allowContinuous && scannerSettings.continuousScan)
     }
+    var scannedCount by remember { mutableIntStateOf(0) }
     var lastScannedCode by remember { mutableStateOf("") }
     var lastScannedAtMs by remember { mutableLongStateOf(0L) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
@@ -740,12 +786,19 @@ fun CameraBarcodeScannerDialog(
                             leadingIcon = {
                                 Icon(Icons.Default.Loop, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
-                            label = { Text("Scan Beruntun") },
+                            label = {
+                                Text(
+                                    text = if (continuousMode && scannedCount > 0) "Scan Cepat ($scannedCount)" else "Scan Cepat",
+                                    maxLines = 1
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = PrimaryBlueContainer,
                                 selectedLabelColor = PrimaryBlue
                             ),
-                            modifier = Modifier.testTag("scanner_continuous_chip")
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("scanner_continuous_chip")
                         )
                         if (lastScannedCode.isNotBlank()) {
                             Surface(
@@ -819,16 +872,22 @@ fun CameraBarcodeScannerDialog(
                                                     if (!code.isNullOrBlank()) {
                                                         val now = SystemClock.elapsedRealtime()
                                                         if (continuousMode) {
-                                                            val cooldownOk = code != lastScannedCode || (now - lastScannedAtMs) > 1300L
+                                                            val cooldownOk = code != lastScannedCode || (now - lastScannedAtMs) > 1000L
                                                             if (cooldownOk) {
                                                                 lastScannedCode = code
                                                                 lastScannedAtMs = now
+                                                                scannedCount += 1
                                                                 playBarcodeFeedback(ctx, scannerSettings)
-                                                                onCodeDetected(code)
+                                                                if (onContinuousCodeDetected != null) {
+                                                                    onContinuousCodeDetected(code)
+                                                                } else {
+                                                                    onCodeDetected(code)
+                                                                }
                                                             }
                                                         } else if (!alreadyScanned) {
                                                             alreadyScanned = true
                                                             lastScannedCode = code
+                                                            scannedCount += 1
                                                             playBarcodeFeedback(ctx, scannerSettings)
                                                             onCodeDetected(code)
                                                             onDismiss()
@@ -918,24 +977,52 @@ fun CameraBarcodeScannerDialog(
                     shape = RoundedCornerShape(12.dp)
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        if (manualCode.isNotBlank()) {
-                            val code = manualCode.trim()
-                            playBarcodeFeedback(context, scannerSettings)
-                            onCodeDetected(code)
-                            if (!continuousMode) {
-                                onDismiss()
-                            } else {
-                                lastScannedCode = code
-                                manualCode = ""
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Cari Kode Produk")
+                    Button(
+                        onClick = {
+                            if (manualCode.isNotBlank()) {
+                                val code = manualCode.trim()
+                                playBarcodeFeedback(context, scannerSettings)
+                                if (continuousMode && onContinuousCodeDetected != null) {
+                                    scannedCount += 1
+                                    lastScannedCode = code
+                                    manualCode = ""
+                                    onContinuousCodeDetected(code)
+                                } else {
+                                    onCodeDetected(code)
+                                    if (!continuousMode) {
+                                        onDismiss()
+                                    } else {
+                                        scannedCount += 1
+                                        lastScannedCode = code
+                                        manualCode = ""
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Cari Kode Produk", maxLines = 1)
+                    }
+                    if (continuousMode) {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.height(48.dp).testTag("scanner_done_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.2.dp, PrimaryBlue)
+                        ) {
+                            Text(
+                                text = if (scannedCount > 0) "Selesai ($scannedCount)" else "Selesai",
+                                color = PrimaryBlue,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }

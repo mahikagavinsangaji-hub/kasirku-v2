@@ -961,7 +961,7 @@ class ExampleUnitTest {
         val privacyHtml = privacyGoogleSite.readText()
         assertTrue(privacyHtml.contains("Kasir KU"))
         assertTrue(privacyHtml.contains("Kebijakan Privasi"))
-        assertTrue(privacyHtml.contains("com.aistudio.kasirku.dkbsql"))
+        assertTrue(privacyHtml.contains("com.aistudio.kasirku.mreugj"))
         assertTrue(privacyHtml.contains("https://sites.google.com/view/penghapusanakunkasirku/untitled-page"))
         assertTrue(privacyHtml.contains("https://wa.me/6285692777761"))
 

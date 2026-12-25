@@ -30,7 +30,8 @@ data class AuthApiResult(
     val requiresVerification: Boolean = false,
     val isVerified: Boolean = true,
     val bindingStatus: String = "",
-    val deviceRecord: CashierDeviceRecord? = null
+    val deviceRecord: CashierDeviceRecord? = null,
+    val storeId: String = ""
 )
 
 data class AdminDeviceOverviewResult(
@@ -1013,6 +1014,11 @@ object PrivateApiClient {
         val requiresVerification = root.optBoolean("requires_verification", dataObj.optBoolean("requires_verification", false))
         val isVerified = root.optBoolean("is_verified", dataObj.optBoolean("is_verified", !requiresVerification))
         val bindingStatus = dataObj.optString("binding_status").ifBlank { root.optString("binding_status") }
+        val resolvedStoreId = userObj.optString("store_id")
+            .ifBlank { storeObj?.optString("store_id").orEmpty() }
+            .ifBlank { dataObj.optString("store_id") }
+            .ifBlank { root.optString("store_id") }
+            .trim()
         return AuthApiResult(
             token = token,
             user = user,
@@ -1021,7 +1027,8 @@ object PrivateApiClient {
             requiresVerification = requiresVerification,
             isVerified = isVerified,
             bindingStatus = bindingStatus,
-            deviceRecord = deviceRecord
+            deviceRecord = deviceRecord,
+            storeId = resolvedStoreId
         )
     }
 

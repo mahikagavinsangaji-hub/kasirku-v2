@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -55,6 +56,7 @@ import com.example.ui.theme.PrimaryBlueContainer
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SlateBackground
 import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.rememberResponsiveSpec
 import com.example.ui.viewmodel.KasirViewModel
 import java.io.File
 
@@ -72,8 +74,9 @@ fun WebMenuPreviewScreen(
     val products by viewModel.products.collectAsStateWithLifecycle()
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
     val webConfig = remember(context) { LocalPosExtrasStore.getWebMenuConfig(context) }
+    val responsiveSpec = rememberResponsiveSpec()
 
-    var isWideMode by remember { mutableStateOf(false) }
+    var isWideMode by remember(responsiveSpec.isLandscape) { mutableStateOf(responsiveSpec.isLandscape) }
 
     val previewHtml = remember(storeSettings, webConfig, products, isWideMode) {
         WebMenuHtmlBuilder.buildPreviewHtml(
@@ -195,6 +198,10 @@ fun WebMenuPreviewScreen(
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
                             settings.javaScriptEnabled = true // Diperlukan untuk filter kategori & keranjang preview lokal
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,9 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -54,8 +59,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +91,8 @@ import com.example.ui.theme.WarningAmberContainer
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.util.Formatters
 
+import java.net.URLEncoder
+
 private val WEB_BADGE_OPTIONS = listOf("", "Rekomendasi", "Terlaris", "Baru")
 
 /**
@@ -97,11 +106,39 @@ fun WebMenuManagerScreen(
     onOpenPreview: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
+    val apiBaseUrl by viewModel.apiBaseUrl.collectAsStateWithLifecycle()
+    val hostingStoreIdFromToken by viewModel.hostingStoreIdFromToken.collectAsStateWithLifecycle()
+    val rollState by viewModel.rollState.collectAsStateWithLifecycle()
+
+    val baseOrderUrl = remember(apiBaseUrl) {
+        apiBaseUrl.trim().trimEnd('/').ifBlank { "https://mahika.mitraweb.it/kasirku" }
+    }
+    val storeName = storeSettings.namaWarung.ifBlank { "Kasir KU" }
+    val outletSlug = remember(storeName) {
+        storeName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "outlet" }
+    }
+    var customOutletId by remember { mutableStateOf(LocalPosExtrasStore.getHostingStoreId(context)) }
+    var showEditOutletDialog by remember { mutableStateOf(false) }
+    val outletKey = remember(customOutletId, hostingStoreIdFromToken, rollState.storeId, outletSlug) {
+        customOutletId
+            .ifBlank { hostingStoreIdFromToken.trim() }
+            .ifBlank { rollState.storeId.orEmpty().trim() }
+            .ifBlank { outletSlug }
+    }
+    val isRealStoreId = remember(outletKey, outletSlug) {
+        outletKey.startsWith("STR-", ignoreCase = true) || outletKey != outletSlug
+    }
+    val publicWebMenuUrl = remember(baseOrderUrl, outletKey) {
+        "$baseOrderUrl/order?outlet=${URLEncoder.encode(outletKey, "UTF-8")}"
+    }
 
     var config by remember { mutableStateOf(LocalPosExtrasStore.getWebMenuConfig(context)) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Semua") }
+    var showFilters by remember { mutableStateOf(false) }
     var showAppearanceEditor by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
 
@@ -147,7 +184,7 @@ fun WebMenuManagerScreen(
     val soldOutCount = remember(products, config) {
         products.count {
             val ov = config.resolveOverride(it.id)
-            ov.visibleOnWeb && (ov.soldOut || it.stok <= 0.0)
+            ov.visibleOnWeb && (ov.soldOut || (!it.isUnlimitedStock && it.stok <= 0))
         }
     }
 
@@ -217,6 +254,92 @@ fun WebMenuManagerScreen(
                         Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Lihat Preview Menu Web", fontWeight = FontWeight.Bold)
+                    }
+
+                    HorizontalDivider(color = SlateBorder)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Link Menu Web Pelanggan",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateTextPrimary
+                        )
+                        Surface(
+                            color = SlateBackground,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SlateBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = publicWebMenuUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PrimaryBlue,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(publicWebMenuUrl))
+                                    viewModel.emitMessage("Link Menu Web disalin!")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("web_menu_copy_link_btn")
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Salin", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { showEditOutletDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("web_menu_edit_outlet_btn")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("ID Toko", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(publicWebMenuUrl))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        viewModel.emitMessage("Tidak dapat membuka browser untuk link menu web.")
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("web_menu_open_link_btn")
+                            ) {
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Buka", maxLines = 1)
+                            }
+                        }
+                        Text(
+                            text = if (isRealStoreId) {
+                                "ID Toko aktif: $outletKey (otomatis terbuka saat tautan atau QR dipindai)."
+                            } else {
+                                "Masih memakai nama toko ($outletKey). Login ulang/sinkron ke server atau tekan ID Toko untuk memakai kode STR-..."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isRealStoreId) SuccessGreen else WarningAmber
+                        )
                     }
                 }
             }
@@ -376,37 +499,69 @@ fun WebMenuManagerScreen(
         // 3. Pencarian, Filter Kategori, & Aksi Massal 1 Baris
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Cari produk untuk ditampilkan di web...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("web_menu_search_input")
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories, key = { it }) { cat ->
-                        FilterChip(
-                            selected = selectedCategory.equals(cat, ignoreCase = true),
-                            onClick = { selectedCategory = cat },
-                            label = { Text(cat) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlueContainer,
-                                selectedLabelColor = PrimaryBlue
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        placeholder = { Text("Cari produk untuk ditampilkan di web...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("web_menu_search_input")
+                    )
+                    val hasActiveCat = selectedCategory != "Semua"
+                    OutlinedButton(
+                        onClick = { showFilters = !showFilters },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.2.dp, if (showFilters || hasActiveCat) PrimaryBlue else SlateBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (showFilters || hasActiveCat) PrimaryBlueContainer else PureWhite,
+                            contentColor = if (showFilters || hasActiveCat) PrimaryBlue else SlateTextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .heightIn(min = 50.dp)
+                            .testTag("web_menu_toggle_filter_button")
+                    ) {
+                        Icon(Icons.Default.FilterList, contentDescription = "Filter Kategori", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (hasActiveCat) selectedCategory else "Filter",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                AnimatedVisibility(visible = showFilters) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categories, key = { it }) { cat ->
+                                FilterChip(
+                                    selected = selectedCategory.equals(cat, ignoreCase = true),
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PrimaryBlueContainer,
+                                        selectedLabelColor = PrimaryBlue
+                                    )
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                     OutlinedButton(
                         onClick = {
                             val nextMap = config.overrides.toMutableMap()
@@ -451,6 +606,8 @@ fun WebMenuManagerScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Hanya Stok > 0", maxLines = 1) }
+                        }
+                    }
                 }
             }
         }
@@ -608,6 +765,69 @@ fun WebMenuManagerScreen(
                 updateConfig(config.copy(overrides = nextMap))
                 editingProduct = null
                 viewModel.emitMessage("Tampilan web '${prod.namaProduk}' diperbarui.")
+            }
+        )
+    }
+
+    if (showEditOutletDialog) {
+        var outletDraft by remember(customOutletId, hostingStoreIdFromToken, rollState.storeId) {
+            mutableStateOf(
+                customOutletId
+                    .ifBlank { hostingStoreIdFromToken.trim() }
+                    .ifBlank { rollState.storeId.orEmpty().trim() }
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showEditOutletDialog = false },
+            title = { Text("Atur ID Toko Hosting") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Masukkan store_id asli dari hosting (format STR-...) atau biarkan kosong untuk memakai ID otomatis dari akun login / nama toko.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = outletDraft,
+                        onValueChange = { outletDraft = it },
+                        label = { Text("ID Toko / Store ID") },
+                        placeholder = { Text("Contoh: STR-1A2B3C4D5E6F") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("web_menu_outlet_id_input")
+                    )
+                    Text(
+                        text = "ID aktif saat ini: $outletKey",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SlateTextMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = outletDraft.trim()
+                        LocalPosExtrasStore.saveHostingStoreId(context, cleaned)
+                        customOutletId = cleaned
+                        showEditOutletDialog = false
+                        viewModel.emitMessage(
+                            if (cleaned.isNotBlank()) "ID Toko diperbarui ke $cleaned"
+                            else "ID Toko dikembalikan ke otomatis"
+                        )
+                    },
+                    modifier = Modifier.testTag("web_menu_outlet_id_save_btn")
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEditOutletDialog = false },
+                    modifier = Modifier.testTag("web_menu_outlet_id_cancel_btn")
+                ) {
+                    Text("Batal")
+                }
             }
         )
     }

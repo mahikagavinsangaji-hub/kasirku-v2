@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -118,6 +119,7 @@ object LocalPosExtrasStore {
     private const val KEY_WEB_MENU = "web_menu_config_json"
     private const val KEY_RECEIPT_EXTRA = "receipt_extra_settings_json"
     private const val KEY_PRODUCT_VARIANTS = "product_variants_map_json"
+    private const val KEY_HOSTING_STORE_ID = "hosting_store_id"
 
     val DEFAULT_CUSTOM_SUBMENUS = listOf("Umum", "Token", "Pulsa", "Tagihan", "Jasa")
 
@@ -512,5 +514,27 @@ object LocalPosExtrasStore {
 
     fun clearProductVariants(context: Context, productId: String) {
         saveProductVariants(context, productId, emptyList())
+    }
+
+    fun getHostingStoreId(context: Context): String {
+        return prefs(context).getString(KEY_HOSTING_STORE_ID, "").orEmpty().trim()
+    }
+
+    fun saveHostingStoreId(context: Context, storeId: String) {
+        val clean = storeId.trim()
+        prefs(context).edit().putString(KEY_HOSTING_STORE_ID, clean).apply()
+    }
+
+    fun extractStoreIdFromJwt(token: String): String {
+        val parts = token.trim().split('.')
+        if (parts.size < 2) return ""
+        return runCatching {
+            val payloadBytes = Base64.decode(
+                parts[1],
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            val json = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            json.optString("store_id").trim()
+        }.getOrDefault("")
     }
 }

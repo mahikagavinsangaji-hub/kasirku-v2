@@ -1759,6 +1759,9 @@ class KasirRepository(
         if (authRes.token.isNotBlank()) {
             sessionPrefs.saveAuthToken(authRes.token)
         }
+        if (authRes.storeId.isNotBlank()) {
+            com.example.data.local.LocalPosExtrasStore.saveHostingStoreId(context, authRes.storeId)
+        }
         val normEmail = EmailNormalizer.normalizeStrict(authRes.user.email)
             .ifBlank { authRes.user.email.trim().lowercase() }
         val resolvedPhone = PhoneNormalizer.normalize628(explicitDevicePhone)

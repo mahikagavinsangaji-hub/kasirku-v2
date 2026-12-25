@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -252,6 +256,15 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
             .sumOf { it.cashFlow.nominal }
     }
 
+    var showFilters by remember { mutableStateOf(false) }
+    val activeFilterCount = remember(filterMode, typeFilter, statusFilter) {
+        var c = 0
+        if (filterMode != HistoryFilterMode.SEMUA) c++
+        if (typeFilter != HistoryTypeFilter.SEMUA) c++
+        if (statusFilter != SalesStatusFilter.SEMUA) c++
+        c
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -261,41 +274,86 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterChip(
-                        selected = filterMode == HistoryFilterMode.SEMUA,
-                        onClick = { filterMode = HistoryFilterMode.SEMUA },
-                        label = { Text("Semua") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlue,
-                            selectedLabelColor = OnBrandWhite
-                        )
+                    Text(
+                        text = if (activeFilterCount == 0) {
+                            "Filter: Semua Transaksi"
+                        } else {
+                            "Filter Aktif ($activeFilterCount) • ${typeFilter.label}"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (activeFilterCount > 0) PrimaryBlue else SlateTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
-                        selected = filterMode == HistoryFilterMode.TANGGAL_SPESIFIK,
-                        onClick = { filterMode = HistoryFilterMode.TANGGAL_SPESIFIK },
-                        label = { Text("Tanggal") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlue,
-                            selectedLabelColor = OnBrandWhite
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { showFilters = !showFilters },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.2.dp, if (showFilters || activeFilterCount > 0) PrimaryBlue else SlateBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (showFilters || activeFilterCount > 0) PrimaryBlueContainer else PureWhite,
+                            contentColor = if (showFilters || activeFilterCount > 0) PrimaryBlue else SlateTextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("history_toggle_filter_button")
+                    ) {
+                        Icon(Icons.Default.FilterList, contentDescription = "Filter Riwayat", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (showFilters) "Sembunyikan Filter" else if (activeFilterCount > 0) "Filter ($activeFilterCount)" else "Filter",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
-                    )
-                    FilterChip(
-                        selected = filterMode == HistoryFilterMode.RENTANG_TANGGAL,
-                        onClick = { filterMode = HistoryFilterMode.RENTANG_TANGGAL },
-                        label = { Text("Rentang Tanggal") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlue,
-                            selectedLabelColor = OnBrandWhite
-                        )
-                    )
+                    }
                 }
+
+                AnimatedVisibility(visible = showFilters) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = filterMode == HistoryFilterMode.SEMUA,
+                                onClick = { filterMode = HistoryFilterMode.SEMUA },
+                                label = { Text("Semua") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryBlue,
+                                    selectedLabelColor = OnBrandWhite
+                                )
+                            )
+                            FilterChip(
+                                selected = filterMode == HistoryFilterMode.TANGGAL_SPESIFIK,
+                                onClick = { filterMode = HistoryFilterMode.TANGGAL_SPESIFIK },
+                                label = { Text("Tanggal") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryBlue,
+                                    selectedLabelColor = OnBrandWhite
+                                )
+                            )
+                            FilterChip(
+                                selected = filterMode == HistoryFilterMode.RENTANG_TANGGAL,
+                                onClick = { filterMode = HistoryFilterMode.RENTANG_TANGGAL },
+                                label = { Text("Rentang Tanggal") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PrimaryBlue,
+                                    selectedLabelColor = OnBrandWhite
+                                )
+                            )
+                        }
 
                 // Category filter: Penjualan + Kas Masuk + Kas Keluar
                 Row(
@@ -344,6 +402,8 @@ fun TransactionHistoryScreen(viewModel: KasirViewModel) {
                                 )
                             )
                         }
+                    }
+                }
                     }
                 }
 
