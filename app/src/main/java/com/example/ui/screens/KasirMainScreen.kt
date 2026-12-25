@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -70,6 +73,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -78,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,12 +134,14 @@ import com.example.ui.theme.DangerRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueContainer
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.ResponsivePageFrame
 import com.example.ui.theme.SlateBackground
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateTextMuted
 import com.example.ui.theme.SlateTextPrimary
 import com.example.ui.theme.SlateTextSecondary
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.rememberResponsiveSpec
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.util.Formatters
 import kotlinx.coroutines.flow.collectLatest
@@ -190,6 +199,9 @@ fun KasirMainScreen(
     val accountDeletionUrl by viewModel.accountDeletionUrl.collectAsStateWithLifecycle()
     val inAppOrderPopup by com.example.sync.OrderNotificationHelper.inAppPopup.collectAsStateWithLifecycle()
     val pendingOpenPesanan by com.example.sync.OrderNotificationHelper.pendingOpenPesanan.collectAsStateWithLifecycle()
+    val unreadOrderCount by com.example.sync.OrderNotificationHelper.unreadOrderCount.collectAsStateWithLifecycle()
+    val queueDao = remember(context) { com.example.data.local.KasirDatabase.getInstance(context).queueV2Dao() }
+    val allQueueOrders by queueDao.observeAllQueueOrders().collectAsStateWithLifecycle(initialValue = emptyList())
     var focusedQueueOrderId by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -197,6 +209,10 @@ fun KasirMainScreen(
     val scope = rememberCoroutineScope()
     var selectedPage by remember { mutableStateOf(KasirPage.DASHBOARD) }
     var isCheckoutOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(allQueueOrders) {
+        com.example.sync.OrderNotificationHelper.syncUnreadFromOrders(context, allQueueOrders)
+    }
 
     LaunchedEffect(pendingOpenPesanan) {
         if (pendingOpenPesanan) {
@@ -342,6 +358,19 @@ fun KasirMainScreen(
                 drawerItems.forEach { (page, icon, tag) ->
                     NavigationDrawerItem(
                         label = { Text(page.label) },
+                        badge = if (page == KasirPage.PESANAN && unreadOrderCount > 0) {
+                            {
+                                Badge(
+                                    containerColor = DangerRed,
+                                    contentColor = PureWhite,
+                                    modifier = Modifier.testTag("kasir_drawer_pesanan_badge")
+                                ) {
+                                    Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         selected = !isCheckoutOpen && selectedPage == page,
                         onClick = {
                             isCheckoutOpen = false
@@ -415,6 +444,15 @@ fun KasirMainScreen(
             }
         }
     ) {
+        val responsiveSpec = rememberResponsiveSpec()
+        val useRail = responsiveSpec.useNavigationRail
+        val navItems = listOf(
+            Triple(KasirPage.DASHBOARD, Icons.Default.Dashboard, "kasir_tab_dashboard"),
+            Triple(KasirPage.POS, Icons.Default.PointOfSale, "kasir_tab_pos"),
+            Triple(KasirPage.PRODUK, Icons.Default.Inventory2, "kasir_tab_produk"),
+            Triple(KasirPage.PESANAN, Icons.AutoMirrored.Filled.ReceiptLong, "kasir_tab_pesanan"),
+            Triple(KasirPage.RIWAYAT, Icons.Default.History, "kasir_tab_riwayat")
+        )
         Scaffold(
             containerColor = SlateBackground,
             topBar = {
@@ -425,6 +463,7 @@ fun KasirMainScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         val showCenterRollChip = rollState.isLoggedIn() ||
                             rollState.connectionStatus() == RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED
+                        val balanceSideRows = showCenterRollChip && !responsiveSpec.isSmallPhone
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -450,7 +489,19 @@ fun KasirMainScreen(
                                         },
                                         modifier = Modifier.testTag("kasir_hamburger_button")
                                     ) {
-                                        Icon(Icons.Default.Menu, contentDescription = "Menu Karyawan")
+                                        if (unreadOrderCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(containerColor = DangerRed, contentColor = PureWhite) {
+                                                        Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Menu, contentDescription = "Menu Karyawan")
+                                            }
+                                        } else {
+                                            Icon(Icons.Default.Menu, contentDescription = "Menu Karyawan")
+                                        }
                                     }
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
@@ -491,7 +542,7 @@ fun KasirMainScreen(
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = if (showCenterRollChip) Modifier.weight(1f) else Modifier
+                                modifier = if (balanceSideRows) Modifier.weight(1f) else Modifier
                             ) {
                                 SyncStatusPill(
                                     syncStatus = syncStatus,
@@ -521,22 +572,29 @@ fun KasirMainScreen(
                 }
             },
             bottomBar = {
-                if (!isCheckoutOpen) {
+                if (!isCheckoutOpen && !useRail) {
                     Column {
                         HorizontalDivider(color = SlateBorder.copy(alpha = 0.7f))
                         NavigationBar(containerColor = PureWhite, tonalElevation = 0.dp) {
-                            val items = listOf(
-                                Triple(KasirPage.DASHBOARD, Icons.Default.Dashboard, "kasir_tab_dashboard"),
-                                Triple(KasirPage.POS, Icons.Default.PointOfSale, "kasir_tab_pos"),
-                                Triple(KasirPage.PRODUK, Icons.Default.Inventory2, "kasir_tab_produk"),
-                                Triple(KasirPage.PESANAN, Icons.AutoMirrored.Filled.ReceiptLong, "kasir_tab_pesanan"),
-                                Triple(KasirPage.RIWAYAT, Icons.Default.History, "kasir_tab_riwayat")
-                            )
-                            items.forEach { (tab, icon, tag) ->
+                            navItems.forEach { (tab, icon, tag) ->
                                 NavigationBarItem(
                                     selected = selectedPage == tab,
                                     onClick = { selectedPage = tab },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
+                                    icon = {
+                                        if (tab == KasirPage.PESANAN && unreadOrderCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(containerColor = DangerRed, contentColor = PureWhite) {
+                                                        Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(icon, contentDescription = tab.label)
+                                            }
+                                        } else {
+                                            Icon(icon, contentDescription = tab.label)
+                                        }
+                                    },
                                     label = { Text(tab.shortLabel, maxLines = 1, softWrap = false) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = PrimaryBlue,
@@ -551,30 +609,70 @@ fun KasirMainScreen(
                 }
             }
         ) { innerPadding ->
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                OfflineModeBanner(
-                    isOnline = isOnline,
-                    pendingCount = pendingSyncCount,
-                    isLocalLimitedMode = session.isLocalLimitedMode,
-                    localDailyUsed = localDailyUsed
-                )
-                RollMaintenanceHeaderBadge(rollState = rollState)
-                HorizontalDivider(color = SlateBorder.copy(alpha = 0.65f))
-                AnimatedContent(
-                    targetState = isCheckoutOpen to selectedPage,
-                    transitionSpec = {
-                        val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                        (fadeIn(tween(220, easing = easing)) +
-                            scaleIn(tween(220, easing = easing), initialScale = 0.988f))
-                            .togetherWith(fadeOut(tween(160, easing = easing)))
-                    },
-                    label = "kasir_page_transition",
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { (checkoutOpen, page) ->
+                if (!isCheckoutOpen && useRail) {
+                    NavigationRail(
+                        containerColor = PureWhite,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(Modifier.height(6.dp))
+                        navItems.forEach { (tab, icon, tag) ->
+                            NavigationRailItem(
+                                selected = selectedPage == tab,
+                                onClick = { selectedPage = tab },
+                                icon = {
+                                    if (tab == KasirPage.PESANAN && unreadOrderCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = DangerRed, contentColor = PureWhite) {
+                                                    Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                                }
+                                            }
+                                        ) {
+                                            Icon(icon, contentDescription = tab.label)
+                                        }
+                                    } else {
+                                        Icon(icon, contentDescription = tab.label)
+                                    }
+                                },
+                                label = { Text(tab.shortLabel, maxLines = 1, softWrap = false) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = PrimaryBlue,
+                                    selectedTextColor = PrimaryBlue,
+                                    indicatorColor = PrimaryBlueContainer
+                                ),
+                                modifier = Modifier.testTag(tag)
+                            )
+                        }
+                    }
+                    VerticalDivider(thickness = 1.dp, color = SlateBorder.copy(alpha = 0.7f))
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    OfflineModeBanner(
+                        isOnline = isOnline,
+                        pendingCount = pendingSyncCount,
+                        isLocalLimitedMode = session.isLocalLimitedMode,
+                        localDailyUsed = localDailyUsed
+                    )
+                    RollMaintenanceHeaderBadge(rollState = rollState)
+                    HorizontalDivider(color = SlateBorder.copy(alpha = 0.65f))
+                    AnimatedContent(
+                        targetState = isCheckoutOpen to selectedPage,
+                        transitionSpec = {
+                            val easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                            (fadeIn(tween(220, easing = easing)) +
+                                scaleIn(tween(220, easing = easing), initialScale = 0.988f))
+                                .togetherWith(fadeOut(tween(160, easing = easing)))
+                        },
+                        label = "kasir_page_transition",
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) { (checkoutOpen, page) ->
+                        val isFullBleedPage = !checkoutOpen && (page == KasirPage.DASHBOARD || page == KasirPage.POS)
+                        ResponsivePageFrame(fullBleed = isFullBleedPage) {
                     if (checkoutOpen) {
                         CheckoutScreen(
                             viewModel = viewModel,
@@ -623,6 +721,8 @@ fun KasirMainScreen(
                             KasirPage.SCANNER -> ScannerConfigAndTesterView(viewModel = viewModel)
                         }
                     }
+                    }
+                }
                 }
             }
         }

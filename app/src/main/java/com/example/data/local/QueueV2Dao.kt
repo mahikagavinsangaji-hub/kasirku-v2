@@ -17,6 +17,9 @@ interface QueueV2Dao {
     @Query("SELECT * FROM queue_orders ORDER BY queueDate DESC, queueSeq ASC, updatedAtMs ASC")
     fun observeAllQueueOrders(): Flow<List<QueueOrderEntity>>
 
+    @Query("SELECT * FROM queue_orders WHERE isDeleted = 0 ORDER BY queueDate DESC, queueSeq ASC, updatedAtMs ASC")
+    suspend fun getAllQueueOrdersOnce(): List<QueueOrderEntity>
+
     @Query("SELECT * FROM queue_orders WHERE id = :orderId LIMIT 1")
     suspend fun getQueueOrderById(orderId: String): QueueOrderEntity?
 

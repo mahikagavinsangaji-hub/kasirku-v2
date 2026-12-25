@@ -107,8 +107,10 @@ import com.example.ui.components.CameraBarcodeScannerDialog
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProductVariantEditorSection
+import com.example.ui.components.ScannedProductNotFoundDialog
 import com.example.ui.components.hardwareBarcodeScanner
 import com.example.ui.components.playBarcodeFeedback
+import com.example.ui.components.playBarcodeNotFoundFeedback
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.OnBrandWhite
 import com.example.ui.theme.PrimaryBlue
@@ -150,6 +152,7 @@ fun ProductManagementScreen(
     var showManualForm by remember { mutableStateOf(false) }
     var prefillBarcodeForNew by remember { mutableStateOf<String?>(null) }
     var showBarcodeLookupScanner by remember { mutableStateOf(false) }
+    var notFoundBarcodeToConfirm by remember { mutableStateOf<String?>(null) }
     var showTemplatePicker by remember { mutableStateOf(false) }
     var selectedTemplate by remember { mutableStateOf<BusinessCategoryTemplate?>(null) }
     var variantsVersion by remember { mutableStateOf(0) }
@@ -160,18 +163,17 @@ fun ProductManagementScreen(
     fun handleInputBarcodeScanned(rawCode: String) {
         val code = rawCode.trim()
         if (code.isBlank()) return
-        playBarcodeFeedback(context, scannerSettings)
         val existing = products.firstOrNull {
             it.kodeBarcode.equals(code, ignoreCase = true) || it.id.equals(code, ignoreCase = true)
         }
         if (existing != null) {
+            playBarcodeFeedback(context, scannerSettings)
             editingProduct = existing
             prefillBarcodeForNew = null
             showManualForm = true
         } else {
-            editingProduct = null
-            prefillBarcodeForNew = code
-            showManualForm = true
+            playBarcodeNotFoundFeedback(context, scannerSettings)
+            notFoundBarcodeToConfirm = code
         }
     }
 
@@ -666,9 +668,23 @@ fun ProductManagementScreen(
             onDismiss = { showBarcodeLookupScanner = false },
             scannerSettings = scannerSettings,
             allowContinuous = false,
+            suppressInternalSuccessSound = true,
             onCodeDetected = { code ->
                 showBarcodeLookupScanner = false
                 handleInputBarcodeScanned(code)
+            }
+        )
+    }
+
+    notFoundBarcodeToConfirm?.let { missingCode ->
+        ScannedProductNotFoundDialog(
+            barcode = missingCode,
+            onDismiss = { notFoundBarcodeToConfirm = null },
+            onSaveProduct = {
+                notFoundBarcodeToConfirm = null
+                editingProduct = null
+                prefillBarcodeForNew = missingCode
+                showManualForm = true
             }
         )
     }
@@ -974,7 +990,7 @@ private fun TemplateProductSelectionDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ManualProductDialog(
+internal fun ManualProductDialog(
     initial: Product?,
     initialBarcode: String? = null,
     existingCategories: List<String>,

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -9,8 +10,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,7 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -61,7 +63,7 @@ import com.example.ui.viewmodel.KasirViewModel
 import java.io.File
 
 /**
- * Preview interaktif Menu Web Pelanggan dengan tampilan simpel, berkelas, dan modern.
+ * Preview interaktif Menu Web Pelanggan dengan tampilan simpel, berkelas, responsif, dan modern.
  * Menggunakan WebView yang dikunci aman (tanpa akses file/lokasi/penyimpanan/navigasi luar).
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -74,16 +76,43 @@ fun WebMenuPreviewScreen(
     val products by viewModel.products.collectAsStateWithLifecycle()
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
     val webConfig = remember(context) { LocalPosExtrasStore.getWebMenuConfig(context) }
+    val paymentQrConfig = remember(context) { LocalPosExtrasStore.getPaymentQrConfig(context) }
     val responsiveSpec = rememberResponsiveSpec()
 
     var isWideMode by remember(responsiveSpec.isLandscape) { mutableStateOf(responsiveSpec.isLandscape) }
 
-    val previewHtml = remember(storeSettings, webConfig, products, isWideMode) {
+    val qrisPreviewDataUri = remember(paymentQrConfig.qrisImagePath) {
+        val rawPath = paymentQrConfig.qrisImagePath.trim()
+        if (rawPath.isBlank()) ""
+        else runCatching {
+            val file = File(rawPath)
+            val appRoot = context.filesDir.canonicalPath
+            val cacheRoot = context.cacheDir.canonicalPath
+            val canonical = file.canonicalPath
+            val insideApp = canonical.startsWith(appRoot) || canonical.startsWith(cacheRoot)
+            if (insideApp && file.exists() && file.isFile && file.length() in 1L..1_500_000L) {
+                val ext = file.extension.lowercase()
+                val mime = when (ext) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> "image/jpeg"
+                }
+                val encoded = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                "data:$mime;base64,$encoded"
+            } else {
+                ""
+            }
+        }.getOrDefault("")
+    }
+
+    val previewHtml = remember(storeSettings, webConfig, paymentQrConfig, qrisPreviewDataUri, products, isWideMode) {
         WebMenuHtmlBuilder.buildPreviewHtml(
             storeSettings = storeSettings,
             webConfig = webConfig,
             products = products,
-            isWidePreview = isWideMode
+            isWidePreview = isWideMode,
+            paymentQrConfig = paymentQrConfig,
+            qrisPreviewDataUri = qrisPreviewDataUri
         )
     }
 
@@ -97,7 +126,8 @@ fun WebMenuPreviewScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -131,11 +161,11 @@ fun WebMenuPreviewScreen(
                         selectedLabelColor = PrimaryBlue
                     )
                 )
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(4.dp))
                 OutlinedButton(
                     onClick = onEditProducts,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("web_preview_edit_products_btn")
@@ -169,7 +199,7 @@ fun WebMenuPreviewScreen(
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("web_preview_share_html_btn")
@@ -180,20 +210,27 @@ fun WebMenuPreviewScreen(
         }
         HorizontalDivider(color = SlateBorder)
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = if (isWideMode) 6.dp else 10.dp, vertical = 8.dp),
+                .padding(horizontal = if (isWideMode) 6.dp else 8.dp, vertical = 8.dp),
             contentAlignment = Alignment.TopCenter
         ) {
+            val containerModifier = if (isWideMode) {
+                Modifier.fillMaxSize()
+            } else {
+                val targetWidth = minOf(maxWidth, 420.dp)
+                Modifier
+                    .width(targetWidth)
+                    .fillMaxSize()
+            }
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, SlateBorder),
                 shadowElevation = 2.dp,
                 color = PureWhite,
-                modifier = Modifier
-                    .then(if (isWideMode) Modifier.fillMaxSize() else Modifier.widthIn(max = 440.dp).fillMaxSize())
+                modifier = containerModifier
             ) {
                 AndroidView(
                     factory = { ctx ->
@@ -202,7 +239,10 @@ fun WebMenuPreviewScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
-                            settings.javaScriptEnabled = true // Diperlukan untuk filter kategori & keranjang preview lokal
+                            settings.javaScriptEnabled = true // Diperlukan untuk filter, keranjang & simulasi alur QRIS preview lokal
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             settings.domStorageEnabled = false
@@ -211,6 +251,7 @@ fun WebMenuPreviewScreen(
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.builtInZoomControls = false
                             settings.displayZoomControls = false
+                            settings.textZoom = 100
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
@@ -230,6 +271,7 @@ fun WebMenuPreviewScreen(
                             webView.tag = nextHash
                             webView.loadDataWithBaseURL("about:blank", previewHtml, "text/html", "utf-8", null)
                         }
+                        webView.requestLayout()
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -239,3 +281,4 @@ fun WebMenuPreviewScreen(
         }
     }
 }
+

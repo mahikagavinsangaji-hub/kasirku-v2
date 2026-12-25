@@ -616,7 +616,7 @@ class ReportViewModel(
                             nonTunaiPenjualan += sp.amount
                         }
                     }
-                } else if (trx.metodeBayar.equals("Tunai", ignoreCase = true)) {
+                } else if (trx.metodeBayar.trim().startsWith("Tunai", ignoreCase = true)) {
                     tunaiPenjualan += trx.totalHarga
                 } else {
                     nonTunaiPenjualan += trx.totalHarga

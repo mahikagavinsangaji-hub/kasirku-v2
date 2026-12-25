@@ -50,6 +50,7 @@ import com.example.sync.SyncStatus
 import com.example.util.ReportExcelType
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Facade coordinator uniting modular domain ViewModels ([AuthViewModel], [PosViewModel],
@@ -470,6 +471,24 @@ class KasirViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: (TransactionRecord) -> Unit
     ) = posViewModel.settlePendingOrder(order, paymentMethod, paidAmount, splitPayments, onSuccess)
     fun mergePendingOrdersOnly(orderIds: Set<String>) = posViewModel.mergePendingOrdersOnly(orderIds)
+
+    fun recordCompletedOnlineOrder(
+        queueOrder: com.example.data.local.QueueOrderEntity,
+        onDone: (TransactionRecord) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val kasirName = currentUser.value?.nama.orEmpty().ifBlank { "Online" }
+            val record = queueOrder.toTransactionRecord(kasirName)
+            // Stok sudah dikurangi di server saat pesanan online dibuat, jadi deductStock = false agar tidak terpotong ganda
+            repository.saveTransaction(
+                transaction = record,
+                deductStock = false,
+                saveNewCustomer = queueOrder.customerWhatsapp.isNotBlank()
+            ).onSuccess {
+                onDone(record)
+            }
+        }
+    }
 
     fun submitSalesReturn(
         transactionId: String,

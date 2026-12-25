@@ -1,8 +1,11 @@
 package com.example.ui.components
 
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,11 +98,11 @@ import java.util.Locale
 import java.util.UUID
 
 private val QUEUE_FILTER_TABS = listOf(
-    "SEMUA" to "Semua",
-    "WAITING" to "Menunggu Validasi",
+    "SEMUA" to "Aktif",
+    "WAITING" to "Konfirmasi & Bayar",
     "DIPROSES" to "Diproses",
-    "SIAP_DIAMBIL" to "Siap Diambil",
-    "SELESAI" to "Selesai"
+    "SIAP_DIAMBIL" to "Siap",
+    "CLOSED" to "Ditolak/Batal"
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,7 +110,8 @@ private val QUEUE_FILTER_TABS = listOf(
 fun QueueV2BoardContent(
     focusOrderId: String?,
     onClearFocus: () -> Unit,
-    onFeedback: (String) -> Unit
+    onFeedback: (String) -> Unit,
+    onOrderCompleted: (QueueOrderEntity) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -121,6 +125,7 @@ fun QueueV2BoardContent(
 
     var selectedFilter by remember { mutableStateOf("SEMUA") }
     var searchQuery by remember { mutableStateOf("") }
+    var detailDialogOrder by remember { mutableStateOf<QueueOrderEntity?>(null) }
     var proofDialogOrder by remember { mutableStateOf<QueueOrderEntity?>(null) }
     var rejectDialogOrder by remember { mutableStateOf<QueueOrderEntity?>(null) }
     var showReservationsDialog by remember { mutableStateOf(false) }
@@ -134,6 +139,9 @@ fun QueueV2BoardContent(
         val q = searchQuery.trim().lowercase()
         queueOrders
             .filter { order ->
+                // Pesanan yang sudah SELESAI hilang dari antrean online & otomatis masuk Riwayat Transaksi
+                if (order.orderStatus.equals("SELESAI", ignoreCase = true)) return@filter false
+                if (order.isDeleted) return@filter false
                 val matchesTab = when (selectedFilter) {
                     "WAITING" -> order.orderStatus in setOf(
                         "MENUNGGU_VALIDASI",
@@ -142,14 +150,15 @@ fun QueueV2BoardContent(
                     )
                     "DIPROSES" -> order.orderStatus == "DIPROSES"
                     "SIAP_DIAMBIL" -> order.orderStatus == "SIAP_DIAMBIL"
-                    "SELESAI" -> order.orderStatus in setOf("SELESAI", "DITOLAK", "DIBATALKAN")
-                    else -> true
+                    "CLOSED" -> order.orderStatus in setOf("DITOLAK", "DIBATALKAN")
+                    else -> order.isActiveQueueOrder()
                 }
                 val matchesSearch = q.isEmpty() ||
                     order.queueCode.lowercase().contains(q) ||
                     order.customerName.lowercase().contains(q) ||
                     order.customerWhatsapp.lowercase().contains(q) ||
-                    order.tableCode.lowercase().contains(q)
+                    order.tableCode.lowercase().contains(q) ||
+                    order.displayItemsSummary().any { it.lowercase().contains(q) }
                 matchesTab && matchesSearch
             }
             .sortedWith(compareByDescending<QueueOrderEntity> { it.queueDate }.thenBy { it.queueSeq })
@@ -158,6 +167,17 @@ fun QueueV2BoardContent(
     fun applyOrderStatus(order: QueueOrderEntity, newStatus: String, reason: String = "") {
         scope.launch {
             val token = prefs.getAuthToken()
+            val updatedOrder = order.copy(
+                orderStatus = newStatus,
+                paymentStatus = when (newStatus) {
+                    "MENUNGGU_UPLOAD_BUKTI" -> "WAITING_PROOF"
+                    "DIPROSES", "SIAP_DIAMBIL", "SELESAI" -> "PAID"
+                    "DITOLAK" -> "REJECTED"
+                    else -> order.paymentStatus
+                },
+                rejectionReason = reason.ifBlank { order.rejectionReason },
+                updatedAtMs = System.currentTimeMillis()
+            )
             if (token.isNotBlank()) {
                 runCatching {
                     V2ApiClient.updateOrderStatus(
@@ -169,20 +189,28 @@ fun QueueV2BoardContent(
                         clientKey = prefs.getApiClientKey()
                     )
                 }.onSuccess {
-                    dao.upsertQueueOrder(
-                        order.copy(
-                            orderStatus = newStatus,
-                            rejectionReason = reason.ifBlank { order.rejectionReason },
-                            updatedAtMs = System.currentTimeMillis()
-                        )
-                    )
-                    onFeedback("Status ${order.queueCode.ifBlank { order.id }} diubah ke $newStatus.")
+                    dao.upsertQueueOrder(updatedOrder)
+                    if (newStatus == "SELESAI") {
+                        onOrderCompleted(updatedOrder)
+                    } else {
+                        onFeedback("Status ${order.queueCode.ifBlank { order.id }} diubah ke ${updatedOrder.statusLabel()}.")
+                    }
+                    if (detailDialogOrder?.id == order.id) {
+                        detailDialogOrder = if (newStatus == "SELESAI") null else updatedOrder
+                    }
                 }.onFailure { err ->
                     onFeedback(err.message ?: "Gagal memperbarui status pesanan.")
                 }
             } else {
-                dao.upsertQueueOrder(order.copy(orderStatus = newStatus, updatedAtMs = System.currentTimeMillis()))
-                onFeedback("Status lokal diubah ke $newStatus.")
+                dao.upsertQueueOrder(updatedOrder)
+                if (newStatus == "SELESAI") {
+                    onOrderCompleted(updatedOrder)
+                } else {
+                    onFeedback("Status lokal diubah ke ${updatedOrder.statusLabel()}.")
+                }
+                if (detailDialogOrder?.id == order.id) {
+                    detailDialogOrder = if (newStatus == "SELESAI") null else updatedOrder
+                }
             }
         }
     }
@@ -336,6 +364,7 @@ fun QueueV2BoardContent(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { detailDialogOrder = order }
                             .testTag("queue_v2_card_${order.id}")
                     ) {
                         Column(
@@ -519,18 +548,37 @@ fun QueueV2BoardContent(
                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) { Text("Tolak") }
-                                            Button(
-                                                onClick = { applyOrderStatus(order, "DIPROSES") },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            ) { Text("Proses") }
+                                            if (order.isNonCash()) {
+                                                Button(
+                                                    onClick = { applyOrderStatus(order, "MENUNGGU_UPLOAD_BUKTI") },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                ) { Text("Terima Pesanan") }
+                                            } else {
+                                                Button(
+                                                    onClick = { applyOrderStatus(order, "DIPROSES") },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp)
+                                                ) { Text("Terima & Proses") }
+                                            }
+                                        }
+                                        "MENUNGGU_UPLOAD_BUKTI" -> {
+                                            Surface(color = WarningAmberContainer, shape = RoundedCornerShape(8.dp)) {
+                                                Text(
+                                                    text = "Tunggu Bukti Bayar",
+                                                    color = WarningAmber,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
                                         }
                                         "DIPROSES" -> {
                                             Button(
                                                 onClick = { applyOrderStatus(order, "SIAP_DIAMBIL") },
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
-                                            ) { Text("Siap Diambil") }
+                                            ) { Text(order.readyLabel()) }
                                         }
                                         "SIAP_DIAMBIL" -> {
                                             Button(
@@ -548,6 +596,39 @@ fun QueueV2BoardContent(
                 }
             }
         }
+    }
+
+    if (detailDialogOrder != null) {
+        val target = detailDialogOrder!!
+        QueueOrderDetailDialog(
+            order = target,
+            onDismiss = { detailDialogOrder = null },
+            onOpenWa = { wa ->
+                val digits = wa.filter { it.isDigit() }.let {
+                    if (it.startsWith("0")) "62${it.drop(1)}" else it
+                }
+                if (digits.isNotBlank()) {
+                    runCatching {
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://wa.me/$digits")
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                }
+            },
+            onOpenProof = {
+                detailDialogOrder = null
+                proofDialogOrder = target
+            },
+            onReject = {
+                detailDialogOrder = null
+                rejectDialogOrder = target
+            },
+            onAdvanceStatus = { nextStatus ->
+                applyOrderStatus(target, nextStatus)
+            }
+        )
     }
 
     if (proofDialogOrder != null) {
@@ -677,6 +758,230 @@ fun QueueV2BoardContent(
             }
         )
     }
+}
+
+@Composable
+private fun QueueOrderDetailDialog(
+    order: QueueOrderEntity,
+    onDismiss: () -> Unit,
+    onOpenWa: (String) -> Unit,
+    onOpenProof: () -> Unit,
+    onReject: () -> Unit,
+    onAdvanceStatus: (String) -> Unit
+) {
+    val lineItems = remember(order.itemsJson) { order.parseOrderItems() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Detail Pesanan ${order.queueCode.ifBlank { "#${order.queueSeq}" }}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(color = PrimaryBlueContainer, shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        text = order.statusLabel(),
+                        color = PrimaryBlue,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = PrimaryBlueContainer.copy(alpha = 0.28f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = order.customerName.ifBlank { "Pelanggan Online" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateTextPrimary
+                        )
+                        Text(
+                            text = "${order.sourceReportLabel()} • ${order.serviceModeLabel()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateTextSecondary
+                        )
+                        Text(
+                            text = "Pembayaran: ${order.paymentMethodLabel()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateTextSecondary
+                        )
+                        if (order.customerWhatsapp.isNotBlank()) {
+                            TextButton(
+                                onClick = { onOpenWa(order.customerWhatsapp) },
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 36.dp)
+                            ) {
+                                Text("WhatsApp: ${order.customerWhatsapp} (Chat)", color = PrimaryBlue)
+                            }
+                        }
+                    }
+                }
+
+                if (order.customerNote.isNotBlank()) {
+                    Text(
+                        text = "Catatan: ${order.customerNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PrimaryBlue
+                    )
+                }
+                if (order.rejectionReason.isNotBlank()) {
+                    Text(
+                        text = "Alasan Penolakan: ${order.rejectionReason}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DangerRed
+                    )
+                }
+
+                HorizontalDivider(color = SlateBorder)
+                Text(
+                    text = "Daftar Produk Dipesan (${lineItems.sumOf { it.qty }} item)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = SlateTextPrimary
+                )
+                if (lineItems.isEmpty()) {
+                    Text(
+                        text = "Rincian produk belum tersedia dari server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlateTextMuted
+                    )
+                } else {
+                    lineItems.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "${item.qty}x ${item.name}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SlateTextPrimary
+                                )
+                                if (item.variantName.isNotBlank()) {
+                                    Text(
+                                        text = "Varian: ${item.variantName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SlateTextSecondary
+                                    )
+                                }
+                                if (item.note.isNotBlank()) {
+                                    Text(
+                                        text = "Catatan: ${item.note}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = PrimaryBlue
+                                    )
+                                }
+                                if (item.unitPrice > 0L) {
+                                    Text(
+                                        text = "${Formatters.rupiah(item.unitPrice)} / pcs",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SlateTextMuted
+                                    )
+                                }
+                            }
+                            Text(
+                                text = Formatters.rupiah(item.lineTotal),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateTextPrimary
+                            )
+                        }
+                        HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Total Pesanan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        Formatters.rupiah(order.grandTotal),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = PrimaryBlue
+                    )
+                }
+
+                if (order.hasProof || order.orderStatus == "MENUNGGU_VALIDASI_BAYAR") {
+                    OutlinedButton(
+                        onClick = onOpenProof,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Lihat & Validasi Bukti Bayar")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when (order.orderStatus) {
+                "MENUNGGU_VALIDASI" -> Button(
+                    onClick = { onAdvanceStatus(if (order.isNonCash()) "MENUNGGU_UPLOAD_BUKTI" else "DIPROSES") },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (order.isNonCash()) "Terima Pesanan" else "Terima & Proses")
+                }
+                "DIPROSES" -> Button(
+                    onClick = { onAdvanceStatus("SIAP_DIAMBIL") },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(order.readyLabel())
+                }
+                "SIAP_DIAMBIL" -> Button(
+                    onClick = { onAdvanceStatus("SELESAI") },
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Selesai & Catat Transaksi")
+                }
+                else -> TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Tutup")
+                }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (order.orderStatus == "MENUNGGU_VALIDASI") {
+                    TextButton(onClick = onReject, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Tolak", color = DangerRed)
+                    }
+                }
+                if (order.orderStatus in setOf("MENUNGGU_VALIDASI", "DIPROSES", "SIAP_DIAMBIL")) {
+                    TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Tutup")
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable

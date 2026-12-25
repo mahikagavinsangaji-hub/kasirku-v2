@@ -373,6 +373,138 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                 }
             }
 
+            // 0b. Breakdown Kanal Penjualan & Metode Pembayaran (POS / Online / QRIS / Transfer / Dine-In / Take Away)
+            item {
+                val methodStats = remember(filteredTransactions) {
+                    var tunai = 0L
+                    var qris = 0L
+                    var transfer = 0L
+                    var nonTunaiLain = 0L
+                    var onlineCount = 0
+                    var onlineTotal = 0L
+                    var posCount = 0
+                    var posTotal = 0L
+                    var dineInCount = 0
+                    var takeAwayCount = 0
+                    filteredTransactions.forEach { t ->
+                        val method = t.metodeBayar.trim().uppercase()
+                        val splits = t.parseSplitPayments()
+                        if (splits.isNotEmpty()) {
+                            splits.forEach { sp ->
+                                val sm = sp.method.trim().uppercase()
+                                when {
+                                    sm.startsWith("TUNAI") -> tunai += sp.amount
+                                    sm.contains("QRIS") -> qris += sp.amount
+                                    sm.contains("TRANSFER") || sm.contains("BANK") -> transfer += sp.amount
+                                    else -> nonTunaiLain += sp.amount
+                                }
+                            }
+                        } else {
+                            when {
+                                method.startsWith("TUNAI") -> tunai += t.totalHarga
+                                method.contains("QRIS") -> qris += t.totalHarga
+                                method.contains("TRANSFER") || method.contains("BANK") -> transfer += t.totalHarga
+                                else -> nonTunaiLain += t.totalHarga
+                            }
+                        }
+                        val mp = t.metodePesanan.uppercase()
+                        val isOnline = t.idTransaksi.startsWith("ONL_") ||
+                            mp.contains("MENU WEB") || mp.contains("QR MEJA") || mp.contains("RESERVASI")
+                        if (isOnline) {
+                            onlineCount++
+                            onlineTotal += t.totalHarga
+                        } else {
+                            posCount++
+                            posTotal += t.totalHarga
+                        }
+                        if (mp.contains("DINE-IN") || mp.contains("DINE IN")) dineInCount++
+                        if (mp.contains("TAKE AWAY") || mp.contains("TAKEAWAY")) takeAwayCount++
+                    }
+                    mapOf(
+                        "tunai" to tunai,
+                        "qris" to qris,
+                        "transfer" to transfer,
+                        "nonTunaiLain" to nonTunaiLain,
+                        "onlineCount" to onlineCount.toLong(),
+                        "onlineTotal" to onlineTotal,
+                        "posCount" to posCount.toLong(),
+                        "posTotal" to posTotal,
+                        "dineInCount" to dineInCount.toLong(),
+                        "takeAwayCount" to takeAwayCount.toLong()
+                    )
+                }
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    border = BorderStroke(1.dp, SlateBorder),
+                    modifier = Modifier.fillMaxWidth().testTag("report_channel_payment_breakdown")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "RINGKASAN METODE BAYAR & KANAL PENJUALAN",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = PrimaryBlue
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EkonomProKpiBox(
+                                label = "Tunai",
+                                value = Formatters.rupiah(methodStats["tunai"] ?: 0L),
+                                accent = SuccessGreen,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EkonomProKpiBox(
+                                label = "QRIS",
+                                value = Formatters.rupiah(methodStats["qris"] ?: 0L),
+                                accent = PrimaryBlue,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EkonomProKpiBox(
+                                label = "Transfer Bank",
+                                value = Formatters.rupiah(methodStats["transfer"] ?: 0L),
+                                accent = PrimaryBlue,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EkonomProKpiBox(
+                                label = "Non-Tunai Lain",
+                                value = Formatters.rupiah(methodStats["nonTunaiLain"] ?: 0L),
+                                accent = SlateTextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        HorizontalDivider(color = SlateBorder)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EkonomProKpiBox(
+                                label = "POS Kasir (${methodStats["posCount"] ?: 0L} trx)",
+                                value = Formatters.rupiah(methodStats["posTotal"] ?: 0L),
+                                accent = SlateTextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EkonomProKpiBox(
+                                label = "Menu Web/Online (${methodStats["onlineCount"] ?: 0L} trx)",
+                                value = Formatters.rupiah(methodStats["onlineTotal"] ?: 0L),
+                                accent = PrimaryBlue,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        val di = methodStats["dineInCount"] ?: 0L
+                        val ta = methodStats["takeAwayCount"] ?: 0L
+                        if (di > 0L || ta > 0L) {
+                            Text(
+                                text = "Layanan Online: $di Dine-In • $ta Take Away",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SlateTextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
             // I. Canonical 10-Column Ekonom Pro Table Preview
             item {
                 Card(

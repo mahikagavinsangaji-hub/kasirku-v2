@@ -31,6 +31,9 @@ function kasirku_v2_create_order(
     if ($source !== 'POS_CASHIER' && $customerName === '') {
         kasirku_error('Nama pelanggan wajib diisi.', 422, 'MISSING_CUSTOMER_NAME');
     }
+    if ($source !== 'POS_CASHIER' && $rawWa === '') {
+        kasirku_error('Nomor WhatsApp pelanggan wajib diisi.', 422, 'MISSING_WHATSAPP');
+    }
     if ($rawWa !== '' && $customerWa === '') {
         kasirku_error('Format nomor WhatsApp tidak valid (gunakan 08... atau 628...).', 422, 'INVALID_WHATSAPP');
     }
@@ -202,8 +205,8 @@ function kasirku_v2_create_order(
         // 2. Nomor antrean atomik FIFO per outlet & hari
         $queue = kasirku_v2_next_queue($pdo, $storeId, $queueDate);
 
-        $orderStatus = $paymentMethod === 'TUNAI' ? 'MENUNGGU_VALIDASI' : 'MENUNGGU_UPLOAD_BUKTI';
-        $paymentStatus = $paymentMethod === 'TUNAI' ? 'UNPAID' : 'WAITING_PROOF';
+        $orderStatus = 'MENUNGGU_VALIDASI';
+        $paymentStatus = $paymentMethod === 'TUNAI' ? 'UNPAID' : 'WAITING_ACCEPTANCE';
 
         $insOrder = $pdo->prepare(
             'INSERT INTO orders (
@@ -596,6 +599,32 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $orders = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (count($orders) > 0) {
+            $orderIds = array_values(array_filter(array_map(fn($o) => (string)($o['id'] ?? ''), $orders), fn($id) => $id !== ''));
+            $itemsByOrder = [];
+            if (count($orderIds) > 0) {
+                $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+                $itemStmt = $pdo->prepare(
+                    "SELECT id, order_id, product_id, variant_id, item_name, variant_label, unit_price, qty, item_note, line_total
+                     FROM order_items
+                     WHERE store_id = ? AND order_id IN ($placeholders)
+                     ORDER BY id ASC"
+                );
+                $itemStmt->execute(array_merge([$storeId], $orderIds));
+                foreach ($itemStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $itRow) {
+                    $oid = (string)($itRow['order_id'] ?? '');
+                    if (!isset($itemsByOrder[$oid])) {
+                        $itemsByOrder[$oid] = [];
+                    }
+                    $itemsByOrder[$oid][] = $itRow;
+                }
+            }
+            foreach ($orders as &$ordRow) {
+                $oid = (string)($ordRow['id'] ?? '');
+                $ordRow['items'] = $itemsByOrder[$oid] ?? [];
+            }
+            unset($ordRow);
+        }
         kasirku_json_response(['ok' => true, 'date' => $queueDate, 'orders' => $orders]);
     }
 
@@ -626,7 +655,9 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
 
         $nowMs = kasirku_now_ms();
         $newPayStatus = (string)$order['payment_status'];
-        if ($targetStatus === 'DIPROSES' || $targetStatus === 'SELESAI') {
+        if ($targetStatus === 'MENUNGGU_UPLOAD_BUKTI') {
+            $newPayStatus = 'WAITING_PROOF';
+        } elseif ($targetStatus === 'DIPROSES' || $targetStatus === 'SIAP_DIAMBIL' || $targetStatus === 'SELESAI') {
             $newPayStatus = 'PAID';
         } elseif ($targetStatus === 'DITOLAK') {
             $newPayStatus = 'REJECTED';

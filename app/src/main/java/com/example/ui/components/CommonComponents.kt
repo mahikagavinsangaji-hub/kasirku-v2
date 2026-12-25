@@ -7,6 +7,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -148,6 +150,7 @@ import com.example.R
 import com.example.domain.model.CashFlowRecord
 import com.example.domain.model.PhoneNormalizer
 import com.example.domain.model.RECEIPT_PROMO_FOOTER
+import com.example.domain.model.ScannerBeepTone
 import com.example.domain.model.ScannerSettings
 import com.example.domain.model.StoreSettings
 import com.example.domain.model.TransactionRecord
@@ -618,32 +621,177 @@ fun CashFlowBottomSheet(
 }
 
 
-fun playBarcodeFeedback(context: Context, settings: ScannerSettings) {
-    if (settings.beepSound) {
+data class ScannerFeedbackBanner(
+    val id: Long = SystemClock.elapsedRealtime(),
+    val title: String,
+    val subtitle: String = "",
+    val isSuccess: Boolean = true,
+    val isWarning: Boolean = false
+)
+
+private val scannerToneHandler by lazy { Handler(Looper.getMainLooper()) }
+
+private fun triggerLoudTone(
+    volume: Int,
+    toneType: Int,
+    durationMs: Int,
+    delayMs: Long = 0L
+) {
+    val safeVol = volume.coerceIn(0, 100)
+    if (safeVol <= 0) return
+    val play = Runnable {
         runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 85)
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 130)
-        }
-    }
-    if (settings.vibrateFeedback) {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator?.vibrate(
-                    VibrationEffect.createOneShot(65L, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator?.vibrate(VibrationEffect.createOneShot(65L, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator?.vibrate(65L)
-                }
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, safeVol)
+            tone.startTone(toneType, durationMs)
+            scannerToneHandler.postDelayed({
+                runCatching { tone.release() }
+            }, durationMs + 140L)
+        }.onFailure {
+            runCatching {
+                val fallback = ToneGenerator(AudioManager.STREAM_MUSIC, safeVol)
+                fallback.startTone(toneType, durationMs)
+                scannerToneHandler.postDelayed({
+                    runCatching { fallback.release() }
+                }, durationMs + 140L)
             }
         }
     }
+    if (delayMs > 0L) {
+        scannerToneHandler.postDelayed(play, delayMs)
+    } else {
+        play.run()
+    }
+}
+
+private fun triggerScanVibration(context: Context, durationMs: Long = 65L) {
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator?.vibrate(
+                VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(durationMs)
+            }
+        }
+    }
+}
+
+fun playBarcodeFeedback(context: Context, settings: ScannerSettings) {
+    if (settings.beepSound) {
+        val vol = settings.beepVolume.coerceIn(0, 100)
+        when (settings.beepTone) {
+            ScannerBeepTone.BEEP_LOUD -> {
+                triggerLoudTone(vol, ToneGenerator.TONE_PROP_BEEP2, 170)
+            }
+            ScannerBeepTone.DOUBLE_BEEP -> {
+                triggerLoudTone(vol, ToneGenerator.TONE_PROP_BEEP, 110, 0L)
+                triggerLoudTone(vol, ToneGenerator.TONE_PROP_BEEP2, 120, 155L)
+            }
+            ScannerBeepTone.HIGH_PING -> {
+                triggerLoudTone(vol, ToneGenerator.TONE_SUP_PIP, 200)
+            }
+            ScannerBeepTone.CHIME_CASHIER -> {
+                triggerLoudTone(vol, ToneGenerator.TONE_PROP_ACK, 110, 0L)
+                triggerLoudTone(vol, ToneGenerator.TONE_PROP_BEEP2, 150, 130L)
+            }
+        }
+    }
+    if (settings.vibrateFeedback) {
+        triggerScanVibration(context, 70L)
+    }
+}
+
+fun playBarcodeNotFoundFeedback(context: Context, settings: ScannerSettings) {
+    if (settings.beepSound) {
+        val vol = settings.beepVolume.coerceIn(0, 100)
+        triggerLoudTone(vol, ToneGenerator.TONE_PROP_NACK, 240)
+    }
+    if (settings.vibrateFeedback) {
+        triggerScanVibration(context, 140L)
+    }
+}
+
+@Composable
+fun ScannedProductNotFoundDialog(
+    barcode: String,
+    onDismiss: () -> Unit,
+    onSaveProduct: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.QrCodeScanner,
+                contentDescription = null,
+                tint = WarningAmber,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Text(
+                text = "Produk Tidak Ditemukan",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Kode berikut belum terdaftar di katalog produk:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateTextSecondary
+                )
+                Surface(
+                    color = SlateSurfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, SlateBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = barcode,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = SlateTextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+                Text(
+                    text = "Apakah Anda ingin menyimpan produk baru dengan kode ini?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SlateTextPrimary
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSaveProduct,
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("scan_not_found_save_button")
+            ) {
+                Text("Simpan Produk", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("scan_not_found_dismiss_button")
+            ) {
+                Text("Tidak")
+            }
+        }
+    )
 }
 
 fun Modifier.hardwareBarcodeScanner(
@@ -693,6 +841,8 @@ fun CameraBarcodeScannerDialog(
     onDismiss: () -> Unit,
     scannerSettings: ScannerSettings = ScannerSettings(),
     allowContinuous: Boolean = false,
+    lastScanStatus: ScannerFeedbackBanner? = null,
+    suppressInternalSuccessSound: Boolean = false,
     onContinuousCodeDetected: ((String) -> Unit)? = null,
     onCodeDetected: (String) -> Unit
 ) {
@@ -714,7 +864,19 @@ fun CameraBarcodeScannerDialog(
     var scannedCount by remember { mutableIntStateOf(0) }
     var lastScannedCode by remember { mutableStateOf("") }
     var lastScannedAtMs by remember { mutableLongStateOf(0L) }
+    var localBanner by remember { mutableStateOf<ScannerFeedbackBanner?>(null) }
+    var borderFlashActive by remember { mutableStateOf(false) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
+
+    val activeBanner = lastScanStatus ?: localBanner
+
+    LaunchedEffect(activeBanner?.id) {
+        if (activeBanner != null) {
+            borderFlashActive = true
+            kotlinx.coroutines.delay(900L)
+            borderFlashActive = false
+        }
+    }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -802,14 +964,14 @@ fun CameraBarcodeScannerDialog(
                         )
                         if (lastScannedCode.isNotBlank()) {
                             Surface(
-                                color = SuccessGreenContainer,
+                                color = if (activeBanner?.isSuccess == false) WarningAmberContainer else SuccessGreenContainer,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "Terbaca: $lastScannedCode",
+                                    text = if (activeBanner != null) activeBanner.title else "Terbaca: $lastScannedCode",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = SuccessGreen,
+                                    color = if (activeBanner?.isSuccess == false) WarningAmber else SuccessGreen,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -877,7 +1039,14 @@ fun CameraBarcodeScannerDialog(
                                                                 lastScannedCode = code
                                                                 lastScannedAtMs = now
                                                                 scannedCount += 1
-                                                                playBarcodeFeedback(ctx, scannerSettings)
+                                                                localBanner = ScannerFeedbackBanner(
+                                                                    id = now,
+                                                                    title = "Terdeteksi: $code",
+                                                                    isSuccess = true
+                                                                )
+                                                                if (!suppressInternalSuccessSound) {
+                                                                    playBarcodeFeedback(ctx, scannerSettings)
+                                                                }
                                                                 if (onContinuousCodeDetected != null) {
                                                                     onContinuousCodeDetected(code)
                                                                 } else {
@@ -888,7 +1057,14 @@ fun CameraBarcodeScannerDialog(
                                                             alreadyScanned = true
                                                             lastScannedCode = code
                                                             scannedCount += 1
-                                                            playBarcodeFeedback(ctx, scannerSettings)
+                                                            localBanner = ScannerFeedbackBanner(
+                                                                id = now,
+                                                                title = "Terdeteksi: $code",
+                                                                isSuccess = true
+                                                            )
+                                                            if (!suppressInternalSuccessSound) {
+                                                                playBarcodeFeedback(ctx, scannerSettings)
+                                                            }
                                                             onCodeDetected(code)
                                                             onDismiss()
                                                         }
@@ -927,21 +1103,93 @@ fun CameraBarcodeScannerDialog(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                        val frameBorderColor by animateColorAsState(
+                            targetValue = when {
+                                borderFlashActive && activeBanner?.isSuccess == false -> WarningAmber
+                                borderFlashActive && activeBanner?.isWarning == true -> WarningAmber
+                                borderFlashActive -> SuccessGreen
+                                else -> PrimaryBlue
+                            },
+                            animationSpec = tween(durationMillis = 160),
+                            label = "qr_frame_border"
+                        )
+                        val frameBorderWidth = if (borderFlashActive) 3.5.dp else 2.dp
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .size(170.dp)
-                                .border(2.dp, PrimaryBlue, RoundedCornerShape(12.dp))
+                                .size(174.dp)
+                                .border(frameBorderWidth, frameBorderColor, RoundedCornerShape(14.dp))
                         )
+
+                        // Notifikasi jelas tepat di atas/dekat kotak QR agar mata kasir tidak perlu berpindah
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = activeBanner != null,
+                            enter = fadeIn(tween(120)),
+                            exit = fadeOut(tween(200)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                                .testTag("scanner_near_qr_notification")
+                        ) {
+                            activeBanner?.let { banner ->
+                                val bgColor = when {
+                                    !banner.isSuccess -> DangerRed
+                                    banner.isWarning -> WarningAmber
+                                    else -> SuccessGreen
+                                }
+                                Surface(
+                                    color = bgColor.copy(alpha = 0.95f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    shadowElevation = 6.dp
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (banner.isSuccess && !banner.isWarning) {
+                                                Icons.Default.CheckCircle
+                                            } else {
+                                                Icons.Default.Warning
+                                            },
+                                            contentDescription = null,
+                                            tint = OnBrandWhite,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = banner.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = OnBrandWhite,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (banner.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = banner.subtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = OnBrandWhite.copy(alpha = 0.92f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Text(
-                            text = "Ketuk layar untuk fokus kamera",
+                            text = if (continuousMode) "Scan Cepat aktif • Arahkan ke QR/Barcode" else "Ketuk layar untuk fokus kamera",
                             style = MaterialTheme.typography.labelSmall,
-                            color = OnBrandWhite.copy(alpha = 0.85f),
+                            color = OnBrandWhite.copy(alpha = 0.92f),
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 8.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .background(Color.Black.copy(alpha = 0.52f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 } else {
@@ -985,7 +1233,14 @@ fun CameraBarcodeScannerDialog(
                         onClick = {
                             if (manualCode.isNotBlank()) {
                                 val code = manualCode.trim()
-                                playBarcodeFeedback(context, scannerSettings)
+                                localBanner = ScannerFeedbackBanner(
+                                    id = SystemClock.elapsedRealtime(),
+                                    title = "Terdeteksi: $code",
+                                    isSuccess = true
+                                )
+                                if (!suppressInternalSuccessSound) {
+                                    playBarcodeFeedback(context, scannerSettings)
+                                }
                                 if (continuousMode && onContinuousCodeDetected != null) {
                                     scannedCount += 1
                                     lastScannedCode = code

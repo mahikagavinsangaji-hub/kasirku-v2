@@ -41,10 +41,12 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Usb
@@ -72,6 +74,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -95,6 +98,7 @@ import com.example.domain.model.CartItem
 import com.example.domain.model.EmailNormalizer
 import com.example.domain.model.KeepScreenOnMode
 import com.example.domain.model.PhoneNormalizer
+import com.example.domain.model.ScannerBeepTone
 import com.example.domain.model.TransactionRecord
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -110,6 +114,7 @@ import com.example.ui.components.ResetSaldoDialog
 import com.example.ui.components.ServerConfigEditorDialog
 import com.example.ui.components.SettingsSecurityAndServerCard
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.playBarcodeFeedback
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DangerRedContainer
 import com.example.ui.theme.InfoTeal
@@ -155,6 +160,7 @@ fun SettingsScreen(
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCropTarget by remember { mutableStateOf("") } // "owner" or "logo"
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
+    val scannerSettings by viewModel.scannerSettings.collectAsStateWithLifecycle()
     var pendingPhoneChangeTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingPhoneOtpInput by remember { mutableStateOf("") }
     var pendingPhoneOtpStatus by remember { mutableStateOf<String?>(null) }
@@ -745,6 +751,119 @@ fun SettingsScreen(
                     ) {
                         Text("Simpan Printer")
                     }
+                }
+            }
+        }
+
+        // 4A2. Bunyi & Pengaturan Scanner QR / Barcode
+        item {
+            SettingsCard(title = "Bunyi & Pengaturan Scanner QR", icon = Icons.Default.QrCodeScanner) {
+                var draftVolume by remember(scannerSettings.beepVolume) {
+                    mutableStateOf(scannerSettings.beepVolume.toFloat())
+                }
+                Text(
+                    text = "Atur suara notifikasi keras saat barcode/QR terdeteksi pada mode Scan Cepat maupun normal.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SlateTextSecondary
+                )
+                SwitchRow("Bunyi Notifikasi Scan (Keras)", scannerSettings.beepSound) { enabled ->
+                    viewModel.saveScannerSettings(scannerSettings.copy(beepSound = enabled))
+                }
+                SwitchRow("Getaran Haptik Saat Terbaca", scannerSettings.vibrateFeedback) { enabled ->
+                    viewModel.saveScannerSettings(scannerSettings.copy(vibrateFeedback = enabled))
+                }
+                SwitchRow("Default Mode Scan Cepat (Beruntun)", scannerSettings.continuousScan) { enabled ->
+                    viewModel.saveScannerSettings(scannerSettings.copy(continuousScan = enabled))
+                }
+                HorizontalDivider(color = SlateBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Volume Bunyi Scan",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SlateTextPrimary
+                    )
+                    Text(
+                        text = "${draftVolume.toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryBlue
+                    )
+                }
+                Slider(
+                    value = draftVolume,
+                    onValueChange = { draftVolume = it },
+                    onValueChangeFinished = {
+                        viewModel.saveScannerSettings(
+                            scannerSettings.copy(beepVolume = draftVolume.toInt().coerceIn(0, 100))
+                        )
+                    },
+                    valueRange = 0f..100f,
+                    enabled = scannerSettings.beepSound,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_scanner_volume_slider")
+                )
+                Text(
+                    text = "Jenis Bunyi Notifikasi",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = SlateTextSecondary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ScannerBeepTone.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { tone ->
+                                FilterChip(
+                                    selected = scannerSettings.beepTone == tone,
+                                    enabled = scannerSettings.beepSound,
+                                    onClick = {
+                                        val updated = scannerSettings.copy(
+                                            beepTone = tone,
+                                            beepVolume = draftVolume.toInt().coerceIn(0, 100)
+                                        )
+                                        viewModel.saveScannerSettings(updated)
+                                        playBarcodeFeedback(context, updated)
+                                    },
+                                    label = { Text(tone.label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PrimaryBlueContainer,
+                                        selectedLabelColor = PrimaryBlue
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("settings_scanner_tone_${tone.name.lowercase()}")
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        val previewSettings = scannerSettings.copy(
+                            beepSound = true,
+                            beepVolume = draftVolume.toInt().coerceIn(0, 100)
+                        )
+                        playBarcodeFeedback(context, previewSettings)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_scanner_test_sound_button"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tes Bunyi Scan (${draftVolume.toInt()}%)", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

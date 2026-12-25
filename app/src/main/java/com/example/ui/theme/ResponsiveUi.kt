@@ -1,9 +1,17 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -37,6 +45,9 @@ data class KasirResponsiveSpec(
 
     val useTwoPanePos: Boolean
         get() = isLandscape && windowWidthDp >= 560.dp
+
+    val useNavigationRail: Boolean
+        get() = (isLandscape && windowWidthDp >= 560.dp) || windowWidthDp >= 720.dp
 }
 
 val LocalResponsiveSpec = staticCompositionLocalOf { KasirResponsiveSpec() }
@@ -75,9 +86,9 @@ fun resolveKasirResponsiveSpec(
             windowClass = KasirWindowClass.MEDIUM,
             horizontalPadding = if (landscape) 16.dp else 20.dp,
             cardSpacing = 12.dp,
-            posGridColumns = if (landscape) 2 else 3, // In 2-pane landscape POS, left pane fits 2 crisp cards
-            contentMaxWidth = 840.dp,
-            typeScale = if (landscape) 0.98f else 1.03f,
+            posGridColumns = if (landscape) 3 else 3,
+            contentMaxWidth = 780.dp,
+            typeScale = if (landscape) 0.97f else 1.02f,
             isLandscape = landscape,
             windowWidthDp = maxWidth,
             windowHeightDp = maxHeight
@@ -87,9 +98,9 @@ fun resolveKasirResponsiveSpec(
             windowClass = KasirWindowClass.EXPANDED,
             horizontalPadding = 24.dp,
             cardSpacing = 14.dp,
-            posGridColumns = if (landscape) 3 else 4,
-            contentMaxWidth = 1280.dp,
-            typeScale = 1.05f,
+            posGridColumns = 4,
+            contentMaxWidth = 960.dp,
+            typeScale = 1.04f,
             isLandscape = landscape,
             windowWidthDp = maxWidth,
             windowHeightDp = maxHeight
@@ -129,3 +140,35 @@ fun Typography.scaledFor(spec: KasirResponsiveSpec): Typography {
 
 @Composable
 fun rememberResponsiveSpec(): KasirResponsiveSpec = LocalResponsiveSpec.current
+
+/**
+ * Container adaptif agar halaman form, laporan, riwayat, dan pengaturan tetap presisi
+ * (tidak melar berlebihan) di tablet 7"–13", foldable, maupun layar multi-window.
+ */
+@Composable
+fun ResponsivePageFrame(
+    modifier: Modifier = Modifier,
+    fullBleed: Boolean = false,
+    maxWidth: Dp? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val spec = rememberResponsiveSpec()
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(SlateBackground),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = if (fullBleed) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = maxWidth ?: spec.contentMaxWidth)
+                    .fillMaxSize()
+            },
+            content = content
+        )
+    }
+}

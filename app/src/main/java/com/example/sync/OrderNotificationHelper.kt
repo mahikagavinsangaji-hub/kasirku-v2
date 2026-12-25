@@ -54,10 +54,95 @@ object OrderNotificationHelper {
     private val _pendingOpenPesanan = MutableStateFlow(false)
     val pendingOpenPesanan: StateFlow<Boolean> = _pendingOpenPesanan.asStateFlow()
 
+    private val _unreadOrderCount = MutableStateFlow(0)
+    val unreadOrderCount: StateFlow<Int> = _unreadOrderCount.asStateFlow()
+
+    @Volatile
+    private var isPesananScreenVisible: Boolean = false
+
+    private const val PREF_NOTIF_STATE = "kasir_ku_order_notif_state_v1"
+    private const val KEY_LAST_SEEN_QUEUE_MS = "last_seen_queue_ms"
+
+    private val activeNotifIds: MutableSet<Int> = Collections.synchronizedSet(mutableSetOf())
+
     private val seenInMemory: MutableSet<String> =
         Collections.synchronizedSet(object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 200
         }.let { Collections.newSetFromMap(it) })
+
+    private fun notifPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREF_NOTIF_STATE, Context.MODE_PRIVATE)
+
+    fun getLastSeenQueueMs(context: Context): Long =
+        notifPrefs(context).getLong(KEY_LAST_SEEN_QUEUE_MS, 0L)
+
+    fun setPesananScreenVisible(context: Context, visible: Boolean) {
+        isPesananScreenVisible = visible
+        if (visible) {
+            markPesananOpened(context)
+        }
+    }
+
+    fun markPesananOpened(context: Context, latestOrderMs: Long = System.currentTimeMillis()) {
+        val now = maxOf(System.currentTimeMillis(), latestOrderMs)
+        notifPrefs(context).edit().putLong(KEY_LAST_SEEN_QUEUE_MS, now).apply()
+        _unreadOrderCount.value = 0
+        dismissInAppPopup()
+        clearOrderNotifications(context)
+    }
+
+    fun clearOrderNotifications(context: Context) {
+        val appContext = context.applicationContext
+        val managerCompat = NotificationManagerCompat.from(appContext)
+        val idsSnapshot = synchronized(activeNotifIds) {
+            val copy = activeNotifIds.toList()
+            activeNotifIds.clear()
+            copy
+        }
+        idsSnapshot.forEach { id ->
+            runCatching { managerCompat.cancel(id) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.activeNotifications
+                    ?.filter { sbn ->
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            sbn.notification.channelId == CHANNEL_ID
+                        } else {
+                            true
+                        }
+                    }
+                    ?.forEach { sbn ->
+                        nm.cancel(sbn.tag, sbn.id)
+                    }
+            }
+        }
+    }
+
+    fun syncUnreadFromOrders(context: Context, orders: List<com.example.data.local.QueueOrderEntity>) {
+        val activeOrders = orders.filter { it.isActiveQueueOrder() }
+        if (isPesananScreenVisible) {
+            val maxMs = activeOrders.maxOfOrNull { it.updatedAtMs } ?: System.currentTimeMillis()
+            val saved = getLastSeenQueueMs(context)
+            if (maxMs > saved) {
+                notifPrefs(context).edit().putLong(KEY_LAST_SEEN_QUEUE_MS, maxMs).apply()
+            }
+            _unreadOrderCount.value = 0
+            return
+        }
+        val lastSeen = getLastSeenQueueMs(context)
+        val count = activeOrders.count { it.updatedAtMs > lastSeen }
+        _unreadOrderCount.value = count
+    }
+
+    suspend fun refreshUnreadFromDb(context: Context) {
+        runCatching {
+            val dao = KasirDatabase.getInstance(context.applicationContext).queueV2Dao()
+            val all = dao.getAllQueueOrdersOnce()
+            syncUnreadFromOrders(context.applicationContext, all)
+        }
+    }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -147,7 +232,10 @@ object OrderNotificationHelper {
                     createdAtMs = System.currentTimeMillis()
                 )
             )
-            if (rowId != -1L) {
+            if (rowId != -1L && !isPesananScreenVisible) {
+                if (eventType.uppercase() in setOf("NEW_ORDER", "PAYMENT_PROOF_UPLOADED")) {
+                    _unreadOrderCount.value = _unreadOrderCount.value + 1
+                }
                 val alert = OrderPopupAlert(
                     eventId = cleanEventId,
                     orderId = orderId,
@@ -243,6 +331,7 @@ object OrderNotificationHelper {
             .build()
 
         runCatching {
+            activeNotifIds.add(notifId)
             NotificationManagerCompat.from(context).notify(notifId, notification)
         }
     }

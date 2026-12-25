@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.data.local.StorePaymentQrConfig
 import com.example.data.local.WebMenuConfig
 import com.example.data.local.WebMenuTheme
 import com.example.domain.model.Product
@@ -8,8 +9,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Membangun halaman HTML5 menu pelanggan yang simpel, berkelas, dan modern.
- * Seluruh teks pengguna/produk di-escape ketat & URL gambar hanya mengizinkan HTTPS.
+ * Membangun halaman HTML5 menu pelanggan yang simpel, berkelas, responsif, dan modern.
+ * Seluruh teks pengguna/produk di-escape ketat & URL gambar hanya mengizinkan HTTPS
+ * (kecuali data URI base64 lokal untuk pratinjau QRIS milik toko sendiri).
  */
 object WebMenuHtmlBuilder {
 
@@ -90,20 +92,13 @@ object WebMenuHtmlBuilder {
         }
     }
 
-    private fun safeHttpsUrl(raw: String): String {
-        val trimmed = raw.trim()
-        return if (trimmed.startsWith("https://", ignoreCase = true)) {
-            escapeHtml(trimmed)
-        } else {
-            ""
-        }
-    }
-
     fun buildPreviewHtml(
         storeSettings: StoreSettings,
         webConfig: WebMenuConfig,
         products: List<Product>,
-        isWidePreview: Boolean = false
+        isWidePreview: Boolean = false,
+        paymentQrConfig: StorePaymentQrConfig = StorePaymentQrConfig(),
+        qrisPreviewDataUri: String = ""
     ): String {
         val theme = WebMenuTheme.fromId(webConfig.themeId)
         val p = paletteFor(theme)
@@ -150,32 +145,61 @@ object WebMenuHtmlBuilder {
                 }
             )
         }
-        // Hindari penutupan tag script yang tidak disengaja
         val safeJson = dataArray.toString().replace("</", "<\\/")
 
         val categoriesJson = JSONArray().apply {
             categories.forEach { put(it) }
         }.toString().replace("</", "<\\/")
 
+        val paymentsArray = JSONArray().apply {
+            put(
+                JSONObject().apply {
+                    put("type", "QRIS")
+                    put("label", paymentQrConfig.qrisLabel.ifBlank { "QRIS Toko" })
+                    put("instructions", paymentQrConfig.qrisInstructions.ifBlank { "Scan QRIS toko setelah pesanan diterima penjual." })
+                    put("qrisImg", if (qrisPreviewDataUri.startsWith("data:image/")) qrisPreviewDataUri else "")
+                }
+            )
+            paymentQrConfig.bankAccounts.filter { it.isActive }.forEach { bank ->
+                put(
+                    JSONObject().apply {
+                        put("type", "BANK_TRANSFER")
+                        put("label", "Transfer ${bank.bankName}")
+                        put("bankName", bank.bankName)
+                        put("accountNumber", bank.accountNumber)
+                        put("accountHolder", bank.accountHolder)
+                        put("instructions", bank.instructions)
+                    }
+                )
+            }
+            put(
+                JSONObject().apply {
+                    put("type", "TUNAI")
+                    put("label", "Tunai di Kasir")
+                    put("instructions", "Bayar langsung saat pesanan diterima / di kasir.")
+                }
+            )
+        }
+        val safePaymentsJson = paymentsArray.toString().replace("</", "<\\/")
+
         val modeButtonsHtml = buildString {
             if (webConfig.allowDineIn) {
-                append("""<button class="mode-btn active" data-mode="Dine-In" type="button">Makan di Tempat</button>""")
+                append("""<button class="mode-btn active" data-mode="DINE_IN" type="button">Makan di Tempat</button>""")
             }
             if (webConfig.allowTakeAway) {
                 val activeClass = if (!webConfig.allowDineIn) " active" else ""
-                append("""<button class="mode-btn$activeClass" data-mode="Take Away" type="button">Take Away</button>""")
+                append("""<button class="mode-btn$activeClass" data-mode="TAKE_AWAY" type="button">Take Away</button>""")
             }
         }
 
-        val containerMaxWidth = if (isWidePreview) "1040px" else "430px"
-        val gridCols = if (isWidePreview) "repeat(2, minmax(0, 1fr))" else "1fr"
+        val containerMaxWidth = if (isWidePreview) "1120px" else "100%"
 
         return """
 <!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
 <title>$storeName — Menu Pelanggan</title>
 <style>
   :root {
@@ -189,25 +213,32 @@ object WebMenuHtmlBuilder {
     --border: ${p.border};
     --badge-bg: ${p.badgeBg};
     --badge-ink: ${p.badgeInk};
+    --ok: #15803D;
+    --ok-bg: #DCFCE7;
+    --err: #B91C1C;
+    --err-bg: #FEE2E2;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0;
     padding: 0;
+    width: 100%;
+    overflow-x: hidden;
     background: var(--bg);
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     line-height: 1.45;
   }
   .shell {
+    width: 100%;
     max-width: $containerMaxWidth;
     margin: 0 auto;
     min-height: 100vh;
     background: var(--bg);
-    padding-bottom: 104px;
+    padding-bottom: 56px;
   }
   .hero {
-    padding: 28px 20px 18px;
+    padding: 20px 16px 16px;
     border-bottom: 1px solid var(--border);
     background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
   }
@@ -215,12 +246,12 @@ object WebMenuHtmlBuilder {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 10.5px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     font-weight: 700;
     color: var(--muted);
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .dot {
     width: 6px;
@@ -231,31 +262,32 @@ object WebMenuHtmlBuilder {
   }
   h1 {
     font-family: Georgia, "Times New Roman", serif;
-    font-size: 30px;
+    font-size: clamp(22px, 5vw, 30px);
     line-height: 1.15;
     font-weight: 700;
     letter-spacing: -0.02em;
-    margin: 0 0 8px;
+    margin: 0 0 6px;
     color: var(--ink);
+    word-break: break-word;
   }
   .tagline {
     margin: 0;
-    font-size: 14px;
+    font-size: 13.5px;
     color: var(--muted);
-    max-width: 520px;
+    max-width: 560px;
   }
   .meta-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
-    font-size: 12px;
+    gap: 6px;
+    margin-top: 12px;
+    font-size: 11.5px;
     color: var(--muted);
   }
   .meta-pill {
     background: var(--surface-alt);
     border: 1px solid var(--border);
-    padding: 5px 10px;
+    padding: 4px 10px;
     border-radius: 999px;
     font-weight: 500;
   }
@@ -264,48 +296,46 @@ object WebMenuHtmlBuilder {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-top: 16px;
+    margin-top: 14px;
   }
   .mode-switch {
     display: inline-flex;
     flex-wrap: wrap;
     background: var(--surface-alt);
-    padding: 4px;
+    padding: 3px;
     border-radius: 999px;
     border: 1px solid var(--border);
-    gap: 4px;
+    gap: 3px;
   }
   .mode-btn {
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 8px 14px;
+    padding: 8px 12px;
     border-radius: 999px;
     cursor: pointer;
-    transition: all 0.18s ease;
     white-space: nowrap;
   }
   .mode-btn.active {
     background: var(--accent);
     color: var(--accent-ink);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   }
   .header-cart-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    border: 1px solid var(--accent);
+    border: 1.5px solid var(--accent);
     background: var(--surface);
     color: var(--accent);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
-    padding: 8px 14px;
+    padding: 8px 13px;
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   }
   .header-cart-btn.has-items {
     background: var(--accent);
@@ -315,42 +345,42 @@ object WebMenuHtmlBuilder {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.22);
-    font-size: 11px;
+    background: rgba(255, 255, 255, 0.24);
+    font-size: 10.5px;
     font-weight: 800;
   }
   .header-cart-btn:not(.has-items) .cart-badge-pill {
     background: var(--surface-alt);
     color: var(--accent);
   }
-  .inline-cart {
+  .panel-card {
     display: none;
-    margin: 12px 20px 0;
+    margin: 12px 16px 0;
     background: var(--surface);
     border: 1.5px solid var(--accent);
-    border-radius: 18px;
-    padding: 16px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    border-radius: 16px;
+    padding: 14px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
   }
-  .inline-cart.show { display: block; }
-  .inline-cart-head {
+  .panel-card.show { display: block; }
+  .panel-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 8px;
     gap: 8px;
+    margin-bottom: 6px;
   }
-  .inline-cart-head h3 {
+  .panel-head h3 {
     margin: 0;
     font-family: Georgia, serif;
-    font-size: 18px;
+    font-size: 16.5px;
     color: var(--ink);
   }
-  .inline-cart-sub {
+  .panel-sub {
     font-size: 12px;
     color: var(--muted);
     margin-bottom: 10px;
@@ -359,36 +389,93 @@ object WebMenuHtmlBuilder {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 9px 0;
+    gap: 8px;
+    padding: 8px 0;
     border-bottom: 1px solid var(--border);
   }
-  .cart-item-info {
-    flex: 1;
-    min-width: 0;
-  }
-  .cart-item-name {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-  .cart-item-price {
-    font-size: 12px;
-    color: var(--muted);
-  }
+  .cart-item-info { flex: 1; min-width: 0; }
+  .cart-item-name { font-size: 13px; font-weight: 700; color: var(--ink); word-break: break-word; }
+  .cart-item-price { font-size: 11.5px; color: var(--muted); }
   .cart-total-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding-top: 12px;
-    font-size: 15.5px;
+    padding: 10px 0;
+    font-size: 15px;
     font-weight: 800;
     color: var(--ink);
   }
+  .form-block {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .field-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: -4px;
+  }
+  .field {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    outline: none;
+  }
+  .field:focus { border-color: var(--accent); }
+  .pay-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .qris-preview {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    text-align: center;
+  }
+  .qris-preview img {
+    max-width: 180px;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .qris-placeholder {
+    width: 140px;
+    height: 140px;
+    border-radius: 12px;
+    border: 1.5px dashed var(--accent);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    padding: 8px;
+    background: var(--surface-alt);
+  }
   .cart-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    margin-top: 12px;
+    margin-top: 6px;
   }
   .btn-outline-sm {
     border: 1px solid var(--border);
@@ -396,34 +483,76 @@ object WebMenuHtmlBuilder {
     color: var(--ink);
     border-radius: 10px;
     padding: 9px 12px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
   }
   .btn-primary-sm {
-    flex: 1;
+    flex: 1 1 160px;
     border: none;
     background: var(--accent);
     color: var(--accent-ink);
     border-radius: 10px;
     padding: 10px 14px;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
+  }
+  .msg {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); }
+  .msg.err { background: var(--err-bg); color: var(--err); }
+  .status-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .step-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .step-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    flex: 0 0 18px;
+    border: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 800;
+    margin-top: 1px;
+    background: var(--surface);
+  }
+  .step-item.done { color: var(--ink); }
+  .step-item.done .step-dot {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+  }
+  .step-item.active { color: var(--ink); font-weight: 700; }
+  .step-item.active .step-dot {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
   }
   .toolbar {
     position: sticky;
     top: 0;
     z-index: 20;
-    background: rgba(250, 247, 242, 0.92);
     background: var(--bg);
-    backdrop-filter: blur(12px);
-    padding: 12px 20px 10px;
+    padding: 10px 16px 8px;
     border-bottom: 1px solid var(--border);
-  }
-  .search-wrap {
-    position: relative;
-    margin-bottom: 10px;
   }
   .search-input {
     width: 100%;
@@ -431,16 +560,15 @@ object WebMenuHtmlBuilder {
     background: var(--surface);
     color: var(--ink);
     border-radius: 12px;
-    padding: 11px 14px;
-    font-size: 13.5px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 8px;
     outline: none;
   }
-  .search-input:focus {
-    border-color: var(--accent);
-  }
+  .search-input:focus { border-color: var(--accent); }
   .cats {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
     padding-bottom: 2px;
@@ -451,9 +579,9 @@ object WebMenuHtmlBuilder {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 7px 14px;
+    padding: 6px 12px;
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
@@ -464,66 +592,61 @@ object WebMenuHtmlBuilder {
     border-color: var(--accent);
   }
   .count-line {
-    padding: 14px 20px 6px;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 12px 16px 6px;
+    font-size: 11px;
+    font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--muted);
   }
   .grid {
     display: grid;
-    grid-template-columns: $gridCols;
-    gap: 12px;
-    padding: 6px 20px 20px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 6px 16px 18px;
   }
-  @media (min-width: 680px) {
-    .grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  @media (min-width: 640px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  }
+  @media (min-width: 960px) {
+    .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   .card {
     display: flex;
-    gap: 14px;
+    gap: 12px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 18px;
-    padding: 12px;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    border-radius: 16px;
+    padding: 11px;
+    min-width: 0;
   }
   .card.sold { opacity: 0.62; }
   .thumb {
-    width: 82px;
-    height: 82px;
-    border-radius: 14px;
-    flex: 0 0 82px;
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+    flex: 0 0 72px;
     background: var(--surface-alt);
     display: flex;
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 6px;
+    padding: 5px;
     overflow: hidden;
     font-family: Georgia, serif;
-    font-size: 22px;
+    font-size: 19px;
     font-weight: 700;
     color: var(--accent);
-    letter-spacing: 0.02em;
     border: 1px solid var(--border);
     line-height: 1.15;
     word-break: break-word;
   }
   .thumb.text-name {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
-    letter-spacing: 0;
   }
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .body {
     flex: 1;
     min-width: 0;
@@ -531,39 +654,31 @@ object WebMenuHtmlBuilder {
     flex-direction: column;
     justify-content: space-between;
   }
-  .title-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-  }
   .name {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 700;
     color: var(--ink);
     margin: 0;
     line-height: 1.25;
+    word-break: break-word;
   }
   .badge {
     display: inline-block;
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    padding: 3px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
     background: var(--badge-bg);
     color: var(--badge-ink);
-    margin-bottom: 4px;
+    margin-bottom: 3px;
   }
-  .badge.sold {
-    background: #F4E2E2;
-    color: #9A2C2C;
-  }
+  .badge.sold { background: #F4E2E2; color: #9A2C2C; }
   .desc {
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--muted);
-    margin: 4px 0 0;
+    margin: 3px 0 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -573,26 +688,19 @@ object WebMenuHtmlBuilder {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-top: 10px;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
   }
-  .price {
-    font-size: 15px;
-    font-weight: 800;
-    color: var(--ink);
-  }
-  .unit {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--muted);
-  }
+  .price { font-size: 14px; font-weight: 800; color: var(--ink); }
+  .unit { font-size: 10.5px; font-weight: 500; color: var(--muted); }
   .add-btn {
     border: 1px solid var(--accent);
     background: var(--accent);
     color: var(--accent-ink);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
-    padding: 7px 14px;
+    padding: 6px 12px;
     border-radius: 999px;
     cursor: pointer;
     white-space: nowrap;
@@ -606,11 +714,11 @@ object WebMenuHtmlBuilder {
   .qty-box {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     background: var(--surface-alt);
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 3px 4px;
+    padding: 2px 4px;
   }
   .qty-btn {
     width: 26px;
@@ -620,30 +728,32 @@ object WebMenuHtmlBuilder {
     background: var(--surface);
     color: var(--ink);
     font-weight: 700;
-    font-size: 15px;
+    font-size: 14px;
     cursor: pointer;
   }
-  .qty-val {
-    font-size: 13px;
-    font-weight: 700;
-    min-width: 16px;
-    text-align: center;
-  }
+  .qty-val { font-size: 12.5px; font-weight: 700; min-width: 15px; text-align: center; }
   .empty {
     text-align: center;
-    padding: 48px 20px;
+    padding: 36px 16px;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13px;
     background: var(--surface);
     border: 1px dashed var(--border);
-    border-radius: 18px;
-    margin: 8px 20px;
+    border-radius: 16px;
+    margin: 8px 16px;
   }
   .note-footer {
     text-align: center;
     font-size: 11px;
     color: var(--muted);
-    padding: 14px 20px 32px;
+    padding: 12px 16px 28px;
+  }
+  @media (max-width: 400px) {
+    .hero { padding: 16px 12px 14px; }
+    .toolbar { padding: 8px 12px 6px; }
+    .grid { padding: 6px 12px 16px; }
+    .panel-card { margin: 10px 12px 0; padding: 12px; }
+    .thumb { width: 64px; height: 64px; flex: 0 0 64px; }
   }
 </style>
 </head>
@@ -666,27 +776,49 @@ object WebMenuHtmlBuilder {
     </div>
   </header>
 
-  <section id="inlineCartPanel" class="inline-cart" aria-live="polite">
-    <div class="inline-cart-head">
-      <h3>Keranjang &amp; Rincian Pesanan</h3>
+  <section id="statusPanel" class="panel-card" aria-live="polite">
+    <div class="panel-head">
+      <h3>Status Pesanan (Simulasi Preview)</h3>
+      <button id="closeStatusBtn" class="btn-outline-sm" type="button">Tutup</button>
+    </div>
+    <div id="statusSummary" class="panel-sub"></div>
+    <div id="statusSteps" class="status-steps"></div>
+    <div id="statusQrisBox" class="qris-preview" style="display:none;"></div>
+    <div class="cart-actions">
+      <button id="nextSimStepBtn" class="btn-primary-sm" type="button">Lanjut Tahap Berikutnya</button>
+      <button id="resetSimBtn" class="btn-outline-sm" type="button">Pesanan Baru</button>
+    </div>
+  </section>
+
+  <section id="inlineCartPanel" class="panel-card" aria-live="polite">
+    <div class="panel-head">
+      <h3>Keranjang &amp; Pembayaran</h3>
       <button id="closeCartBtn" class="btn-outline-sm" type="button">Tutup</button>
     </div>
-    <div id="cartModeLabel" class="inline-cart-sub"></div>
+    <div id="cartModeLabel" class="panel-sub"></div>
     <div id="cartItemsList"></div>
     <div class="cart-total-row">
       <span>Estimasi Total</span>
       <span id="cartPanelTotal">Rp 0</span>
     </div>
-    <div class="cart-actions">
-      <button id="clearCartBtn" class="btn-outline-sm" type="button">Kosongkan</button>
-      <button id="hideCartBtn" class="btn-primary-sm" type="button">Lanjut Pilih Menu</button>
+    <div class="form-block">
+      <label class="field-label" for="prevName">Nama Pemesan (wajib)</label>
+      <input id="prevName" class="field" type="text" placeholder="Contoh: Budi Santoso" maxlength="100" />
+      <label class="field-label" for="prevWa">No. WhatsApp Aktif (wajib)</label>
+      <input id="prevWa" class="field" type="tel" placeholder="Contoh: 081234567890" maxlength="20" />
+      <label class="field-label" for="prevPay">Metode Pembayaran</label>
+      <select id="prevPay" class="field"></select>
+      <div id="prevPayInfo" class="pay-box"></div>
+      <div id="prevMsg"></div>
+      <div class="cart-actions">
+        <button id="clearCartBtn" class="btn-outline-sm" type="button">Kosongkan</button>
+        <button id="simulateOrderBtn" class="btn-primary-sm" type="button">Simulasi Kirim Pesanan</button>
+      </div>
     </div>
   </section>
 
   <div class="toolbar">
-    <div class="search-wrap">
-      <input id="searchInput" class="search-input" type="search" placeholder="Cari menu favorit..." />
-    </div>
+    <input id="searchInput" class="search-input" type="search" placeholder="Cari menu favorit..." />
     <div id="catBar" class="cats"></div>
   </div>
 
@@ -695,7 +827,7 @@ object WebMenuHtmlBuilder {
   <div id="emptyBox" class="empty" style="display:none;">Belum ada produk yang cocok atau ditampilkan di Menu Web.</div>
 
   <div class="note-footer">
-    Pratinjau katalog fisik toko • Perubahan produk dapat diatur lewat menu <strong>Atur Produk Menu Web</strong>.
+    Pratinjau katalog interaktif • Alur pembayaran &amp; status disimulasikan lokal tanpa mengirim transaksi sungguhan.
   </div>
 </div>
 
@@ -703,14 +835,25 @@ object WebMenuHtmlBuilder {
 (function() {
   var PRODUCTS = $safeJson;
   var CATS = $categoriesJson;
+  var PAYMENTS = $safePaymentsJson;
   var activeCat = "Semua";
   var searchQuery = "";
-  var serviceMode = "${if (webConfig.allowDineIn) "Dine-In" else "Take Away"}";
+  var serviceMode = "${if (webConfig.allowDineIn) "DINE_IN" else "TAKE_AWAY"}";
   var cart = {};
+  var cartOpen = false;
+  var simOrder = null;
 
   function rupiah(n) {
     var num = Math.max(0, Math.round(Number(n) || 0));
     return "Rp " + num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+
+  function modeLabel() {
+    return serviceMode === "DINE_IN" ? "Makan di Tempat (Dine-In)" : "Take Away";
+  }
+
+  function readyLabel(mode) {
+    return mode === "DINE_IN" ? "Pesanan Siap" : "Pesanan Siap Diambil";
   }
 
   function makeEl(tag, cls, text) {
@@ -718,6 +861,48 @@ object WebMenuHtmlBuilder {
     if (cls) el.className = cls;
     if (typeof text === "string") el.textContent = text;
     return el;
+  }
+
+  function renderPayOptions() {
+    var sel = document.getElementById("prevPay");
+    sel.innerHTML = "";
+    PAYMENTS.forEach(function(pm, idx) {
+      var opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = pm.label;
+      sel.appendChild(opt);
+    });
+    renderPayInfo();
+  }
+
+  function renderPayInfo() {
+    var sel = document.getElementById("prevPay");
+    var box = document.getElementById("prevPayInfo");
+    var pm = PAYMENTS[Number(sel.value) || 0] || PAYMENTS[0];
+    box.innerHTML = "";
+    if (!pm) return;
+    if (pm.type === "QRIS") {
+      box.appendChild(makeEl("div", "", pm.instructions || "Scan QRIS toko setelah pesanan diterima penjual."));
+      var wrap = makeEl("div", "qris-preview");
+      if (pm.qrisImg && pm.qrisImg.indexOf("data:image/") === 0) {
+        var img = document.createElement("img");
+        img.src = pm.qrisImg;
+        img.alt = "QRIS Toko";
+        wrap.appendChild(img);
+      } else {
+        wrap.appendChild(makeEl("div", "qris-placeholder", "QRIS Toko akan tampil setelah penjual menerima pesanan."));
+      }
+      box.appendChild(wrap);
+    } else if (pm.type === "BANK_TRANSFER") {
+      var lines = [];
+      if (pm.bankName) lines.push(pm.bankName);
+      if (pm.accountNumber) lines.push(pm.accountNumber);
+      if (pm.accountHolder) lines.push("a.n. " + pm.accountHolder);
+      box.appendChild(makeEl("div", "", lines.join(" • ")));
+      if (pm.instructions) box.appendChild(makeEl("div", "", pm.instructions));
+    } else {
+      box.appendChild(makeEl("div", "", pm.instructions || "Bayar tunai langsung di kasir."));
+    }
   }
 
   function renderCats() {
@@ -748,19 +933,15 @@ object WebMenuHtmlBuilder {
       return okCat && okSearch;
     });
 
-    countLine.textContent = filtered.length + " Menu Tersedia • Mode " + serviceMode;
-    if (filtered.length === 0) {
-      empty.style.display = "block";
-      return;
-    }
-    empty.style.display = "none";
+    countLine.textContent = filtered.length + " Menu Tersedia • " + modeLabel();
+    empty.style.display = filtered.length === 0 ? "block" : "none";
 
     filtered.forEach(function(item) {
       var card = makeEl("article", "card" + (item.soldOut ? " sold" : ""));
       var thumb = makeEl("div", "thumb");
       function applyThumbText() {
         thumb.innerHTML = "";
-        if (item.name && item.name.length <= 22) {
+        if (item.name && item.name.length <= 20) {
           thumb.classList.add("text-name");
           thumb.textContent = item.name;
         } else {
@@ -787,17 +968,13 @@ object WebMenuHtmlBuilder {
         top.appendChild(makeEl("span", "badge", item.badge));
       }
       top.appendChild(makeEl("h2", "name", item.name));
-      if (item.desc) {
-        top.appendChild(makeEl("p", "desc", item.desc));
-      }
+      if (item.desc) top.appendChild(makeEl("p", "desc", item.desc));
       body.appendChild(top);
 
       var footer = makeEl("div", "footer");
       var priceWrap = makeEl("div");
       priceWrap.appendChild(makeEl("span", "price", rupiah(item.price)));
-      if (item.unit) {
-        priceWrap.appendChild(makeEl("span", "unit", " / " + item.unit));
-      }
+      if (item.unit) priceWrap.appendChild(makeEl("span", "unit", " / " + item.unit));
       footer.appendChild(priceWrap);
 
       var qty = cart[item.id] || 0;
@@ -842,8 +1019,6 @@ object WebMenuHtmlBuilder {
       grid.appendChild(card);
     });
   }
-
-  var cartOpen = false;
 
   function renderCart() {
     var totalItems = 0;
@@ -890,26 +1065,62 @@ object WebMenuHtmlBuilder {
     });
 
     if (totalItems === 0) {
-      listEl.appendChild(makeEl("div", "inline-cart-sub", "Keranjang masih kosong. Klik '+ Tambah' pada produk di bawah."));
+      listEl.appendChild(makeEl("div", "panel-sub", "Keranjang masih kosong. Klik '+ Tambah' pada produk di bawah."));
     }
 
-    var badge = document.getElementById("headerCartBadge");
-    var headerBtn = document.getElementById("headerCartBtn");
-    badge.textContent = String(totalItems);
-    if (totalItems > 0) {
-      headerBtn.classList.add("has-items");
-    } else {
-      headerBtn.classList.remove("has-items");
-    }
-
-    document.getElementById("cartModeLabel").textContent = "Mode Layanan: " + serviceMode + " • " + totalItems + " item";
+    document.getElementById("headerCartBadge").textContent = String(totalItems);
+    document.getElementById("headerCartBtn").classList.toggle("has-items", totalItems > 0);
+    document.getElementById("cartModeLabel").textContent = "Layanan: " + modeLabel() + " • " + totalItems + " item";
     document.getElementById("cartPanelTotal").textContent = rupiah(totalPrice);
+    document.getElementById("inlineCartPanel").classList.toggle("show", cartOpen);
+  }
 
-    var panel = document.getElementById("inlineCartPanel");
-    if (cartOpen) {
-      panel.classList.add("show");
-    } else {
+  function renderSimStatus() {
+    var panel = document.getElementById("statusPanel");
+    if (!simOrder) {
       panel.classList.remove("show");
+      return;
+    }
+    panel.classList.add("show");
+    document.getElementById("statusSummary").textContent =
+      simOrder.name + " • " + simOrder.wa + " • " + (simOrder.mode === "DINE_IN" ? "Makan di Tempat" : "Take Away") + " • " + simOrder.payLabel + " • " + rupiah(simOrder.total);
+
+    var steps = simOrder.payType === "TUNAI"
+      ? ["Pesanan dikirim ke penjual", "Diterima & sedang diproses", readyLabel(simOrder.mode), "Selesai (masuk Riwayat Transaksi)"]
+      : ["Pesanan dikirim ke penjual", "Diterima penjual — Silakan bayar & upload bukti", "Bukti dikirim — Menunggu verifikasi", "Pembayaran valid — Sedang diproses", readyLabel(simOrder.mode), "Selesai (masuk Riwayat Transaksi)"];
+
+    var list = document.getElementById("statusSteps");
+    list.innerHTML = "";
+    steps.forEach(function(label, idx) {
+      var cls = "step-item" + (idx < simOrder.step ? " done" : (idx === simOrder.step ? " active" : ""));
+      var row = makeEl("div", cls);
+      row.appendChild(makeEl("span", "step-dot", idx < simOrder.step ? "✓" : String(idx + 1)));
+      row.appendChild(makeEl("span", "", label));
+      list.appendChild(row);
+    });
+
+    var qBox = document.getElementById("statusQrisBox");
+    if (simOrder.payType !== "TUNAI" && simOrder.step === 1) {
+      qBox.style.display = "flex";
+      qBox.innerHTML = "";
+      if (simOrder.qrisImg && simOrder.qrisImg.indexOf("data:image/") === 0) {
+        var img = document.createElement("img");
+        img.src = simOrder.qrisImg;
+        img.alt = "QRIS Pembayaran";
+        qBox.appendChild(img);
+      } else {
+        qBox.appendChild(makeEl("div", "qris-placeholder", "Tampilan QRIS / Rekening Toko"));
+      }
+      qBox.appendChild(makeEl("div", "", "Di halaman asli, pelanggan dapat langsung mengunggah foto bukti transfer pada tahap ini."));
+    } else {
+      qBox.style.display = "none";
+    }
+
+    var nextBtn = document.getElementById("nextSimStepBtn");
+    if (simOrder.step >= steps.length - 1) {
+      nextBtn.style.display = "none";
+    } else {
+      nextBtn.style.display = "inline-block";
     }
   }
 
@@ -918,10 +1129,12 @@ object WebMenuHtmlBuilder {
     renderGrid();
   });
 
+  document.getElementById("prevPay").addEventListener("change", renderPayInfo);
+
   var modeButtons = document.querySelectorAll(".mode-btn");
   modeButtons.forEach(function(btn) {
     btn.addEventListener("click", function() {
-      serviceMode = btn.getAttribute("data-mode") || "Dine-In";
+      serviceMode = btn.getAttribute("data-mode") || "DINE_IN";
       modeButtons.forEach(function(b) { b.classList.remove("active"); });
       btn.classList.add("active");
       renderGrid();
@@ -933,10 +1146,7 @@ object WebMenuHtmlBuilder {
     cartOpen = !cartOpen;
     renderCart();
     if (cartOpen) {
-      var panel = document.getElementById("inlineCartPanel");
-      if (panel && panel.scrollIntoView) {
-        panel.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      document.getElementById("inlineCartPanel").scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
 
@@ -945,9 +1155,8 @@ object WebMenuHtmlBuilder {
     renderCart();
   });
 
-  document.getElementById("hideCartBtn").addEventListener("click", function() {
-    cartOpen = false;
-    renderCart();
+  document.getElementById("closeStatusBtn").addEventListener("click", function() {
+    document.getElementById("statusPanel").classList.remove("show");
   });
 
   document.getElementById("clearCartBtn").addEventListener("click", function() {
@@ -956,6 +1165,59 @@ object WebMenuHtmlBuilder {
     renderCart();
   });
 
+  document.getElementById("simulateOrderBtn").addEventListener("click", function() {
+    var msg = document.getElementById("prevMsg");
+    msg.innerHTML = "";
+    var total = 0;
+    Object.keys(cart).forEach(function(id) {
+      var prod = PRODUCTS.find(function(p) { return p.id === id; });
+      if (prod) total += prod.price * cart[id];
+    });
+    if (total <= 0) {
+      msg.appendChild(makeEl("div", "msg err", "Keranjang masih kosong."));
+      return;
+    }
+    var name = (document.getElementById("prevName").value || "").trim();
+    var wa = (document.getElementById("prevWa").value || "").trim();
+    if (!name) {
+      msg.appendChild(makeEl("div", "msg err", "Nama pemesan wajib diisi."));
+      return;
+    }
+    if (!wa || wa.replace(/\D/g, "").length < 9) {
+      msg.appendChild(makeEl("div", "msg err", "No. WhatsApp aktif wajib diisi."));
+      return;
+    }
+    var pm = PAYMENTS[Number(document.getElementById("prevPay").value) || 0] || PAYMENTS[0];
+    simOrder = {
+      name: name,
+      wa: wa,
+      mode: serviceMode,
+      payType: pm.type,
+      payLabel: pm.label,
+      qrisImg: pm.qrisImg || "",
+      total: total,
+      step: 0
+    };
+    cart = {};
+    cartOpen = false;
+    renderGrid();
+    renderCart();
+    renderSimStatus();
+    document.getElementById("statusPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  document.getElementById("nextSimStepBtn").addEventListener("click", function() {
+    if (!simOrder) return;
+    simOrder.step += 1;
+    renderSimStatus();
+  });
+
+  document.getElementById("resetSimBtn").addEventListener("click", function() {
+    simOrder = null;
+    renderSimStatus();
+  });
+
+  renderPayOptions();
   renderCats();
   renderGrid();
   renderCart();

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -113,10 +115,12 @@ import com.example.ui.theme.DangerRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueContainer
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.ResponsivePageFrame
 import com.example.ui.theme.SlateBackground
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateTextPrimary
 import com.example.ui.theme.SlateTextSecondary
+import com.example.ui.theme.rememberResponsiveSpec
 import com.example.ui.viewmodel.KasirViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -181,7 +185,14 @@ fun OwnerMainScreen(
     var showFullPrivacyPolicyDialog by remember { mutableStateOf(false) }
     val inAppOrderPopup by com.example.sync.OrderNotificationHelper.inAppPopup.collectAsStateWithLifecycle()
     val pendingOpenPesanan by com.example.sync.OrderNotificationHelper.pendingOpenPesanan.collectAsStateWithLifecycle()
+    val unreadOrderCount by com.example.sync.OrderNotificationHelper.unreadOrderCount.collectAsStateWithLifecycle()
+    val queueDao = remember(context) { com.example.data.local.KasirDatabase.getInstance(context).queueV2Dao() }
+    val allQueueOrders by queueDao.observeAllQueueOrders().collectAsStateWithLifecycle(initialValue = emptyList())
     var focusedQueueOrderId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(allQueueOrders) {
+        com.example.sync.OrderNotificationHelper.syncUnreadFromOrders(context, allQueueOrders)
+    }
 
     LaunchedEffect(pendingOpenPesanan) {
         if (pendingOpenPesanan) {
@@ -339,6 +350,19 @@ fun OwnerMainScreen(
                 drawerItems.forEach { (page, icon, tag) ->
                     NavigationDrawerItem(
                         label = { Text(page.title) },
+                        badge = if (page == OwnerPage.PESANAN && unreadOrderCount > 0) {
+                            {
+                                Badge(
+                                    containerColor = DangerRed,
+                                    contentColor = PureWhite,
+                                    modifier = Modifier.testTag("drawer_pesanan_badge")
+                                ) {
+                                    Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                }
+                            }
+                        } else {
+                            null
+                        },
                         selected = currentPage == page,
                         onClick = {
                             when (page) {
@@ -421,8 +445,10 @@ fun OwnerMainScreen(
                     shadowElevation = 2.dp
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        val responsiveSpec = rememberResponsiveSpec()
                         val showCenterRollChip = rollState.isLoggedIn() ||
                             rollState.connectionStatus() == RollConnectionStatus.ACCOUNT_EXPIRED_OR_DELETED
+                        val balanceSideRows = showCenterRollChip && !responsiveSpec.isSmallPhone
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -444,7 +470,19 @@ fun OwnerMainScreen(
                                         },
                                         modifier = Modifier.testTag("owner_hamburger_button")
                                     ) {
-                                        Icon(Icons.Default.Menu, contentDescription = "Menu Sidebar")
+                                        if (unreadOrderCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(containerColor = DangerRed, contentColor = PureWhite) {
+                                                        Text(if (unreadOrderCount > 99) "99+" else unreadOrderCount.toString())
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Menu, contentDescription = "Menu Sidebar")
+                                            }
+                                        } else {
+                                            Icon(Icons.Default.Menu, contentDescription = "Menu Sidebar")
+                                        }
                                     }
                                 } else {
                                     IconButton(
@@ -486,7 +524,7 @@ fun OwnerMainScreen(
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = if (showCenterRollChip) {
+                                modifier = if (balanceSideRows) {
                                     Modifier.weight(1f).padding(end = 4.dp)
                                 } else {
                                     Modifier.padding(end = 4.dp)
@@ -536,6 +574,9 @@ fun OwnerMainScreen(
                         .weight(1f)
                         .fillMaxWidth()
                 ) { page ->
+                    val isFullBleedPage = page == OwnerPage.DASHBOARD || page == OwnerPage.POS
+                    val customMaxWidth = if (page == OwnerPage.TAMBAHAN || page == OwnerPage.LAPORAN || page == OwnerPage.PRODUK) 1040.dp else null
+                    ResponsivePageFrame(fullBleed = isFullBleedPage, maxWidth = customMaxWidth) {
                     when (page) {
                         OwnerPage.DASHBOARD -> DashboardScreen(
                             viewModel = viewModel,
@@ -631,6 +672,7 @@ fun OwnerMainScreen(
                             viewModel = viewModel,
                             onLogout = { triggerSafeLogout() }
                         )
+                    }
                     }
                 }
             }

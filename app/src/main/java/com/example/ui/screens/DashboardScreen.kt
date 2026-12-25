@@ -202,11 +202,13 @@ fun DashboardScreen(
         discounts.count { it.active && it.discountValue > 0L }
     }
 
-    val pendingCount = remember(transactions) {
+    val unreadOnlineCount by com.example.sync.OrderNotificationHelper.unreadOrderCount.collectAsStateWithLifecycle()
+    val pendingPosCount = remember(transactions) {
         transactions.count {
             it.status.equals("Pending", true) || it.status.equals("Hutang", true)
         }
     }
+    val pendingCount = pendingPosCount + unreadOnlineCount
     val todayDate = remember(transactions, cashFlows) { Formatters.todayDate() }
     val todaySummary = remember(transactions, cashFlows, todayDate) {
         val todayTrx = transactions.filter { it.tanggal.trim().take(10) == todayDate }
@@ -528,54 +530,68 @@ fun DashboardScreen(
     }
 
     if (responsiveSpec.isLandscape && responsiveSpec.windowWidthDp >= 560.dp) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SlateBackground)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .background(SlateBackground),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 1180.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = responsiveSpec.horizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(responsiveSpec.cardSpacing)
             ) {
-                Column(
-                    modifier = Modifier.weight(0.48f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    saldoCardBlock()
-                    actionRowBlock()
+                    Column(
+                        modifier = Modifier.weight(0.48f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        saldoCardBlock()
+                        actionRowBlock()
+                    }
+                    Column(
+                        modifier = Modifier.weight(0.52f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        quickAccessBlock()
+                    }
                 }
-                Column(
-                    modifier = Modifier.weight(0.52f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    quickAccessBlock()
-                }
+                SalesTrendChartCard(
+                    transactions = transactions,
+                    cashFlows = cashFlows
+                )
             }
-            SalesTrendChartCard(
-                transactions = transactions,
-                cashFlows = cashFlows
-            )
         }
     } else {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SlateBackground)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .background(SlateBackground),
+            contentAlignment = Alignment.TopCenter
         ) {
-            saldoCardBlock()
-            actionRowBlock()
-            quickAccessBlock()
-            SalesTrendChartCard(
-                transactions = transactions,
-                cashFlows = cashFlows
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = responsiveSpec.horizontalPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(responsiveSpec.cardSpacing)
+            ) {
+                saldoCardBlock()
+                actionRowBlock()
+                quickAccessBlock()
+                SalesTrendChartCard(
+                    transactions = transactions,
+                    cashFlows = cashFlows
+                )
+            }
         }
     }
 
@@ -736,7 +752,7 @@ private fun quickMenuVisualSpec(
     )
     DashboardQuickMenu.PESANAN -> QuickMenuVisualSpec(
         title = "Pesanan",
-        subtitle = "Open bill & hutang",
+        subtitle = if (pendingCount > 0) "${Formatters.number(pendingCount)} perlu dicek" else "Online, open bill & hutang",
         icon = Icons.Default.ReceiptLong,
         iconBg = WarningAmberContainer,
         iconTint = WarningAmber,

@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -32,9 +35,9 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -68,8 +71,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,9 +90,12 @@ import com.example.ui.components.KeepScreenOnDuringTransaction
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.ProductVariantSelectorDialog
 import com.example.ui.components.ReceiptPreviewDialog
+import com.example.ui.components.ScannedProductNotFoundDialog
+import com.example.ui.components.ScannerFeedbackBanner
 import com.example.ui.components.SplitBillOrderDialog
 import com.example.ui.components.hardwareBarcodeScanner
 import com.example.ui.components.playBarcodeFeedback
+import com.example.ui.components.playBarcodeNotFoundFeedback
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.DangerRedContainer
 import com.example.ui.theme.OnBrandWhite
@@ -140,11 +148,21 @@ fun PosScreen(
     var scannedProductForPopup by remember { mutableStateOf<Product?>(null) }
     var variantPopupState by remember { mutableStateOf<Pair<Product, Pair<List<ProductVariantGroup>, Int>>?>(null) }
     var completedSplitReceipt by remember { mutableStateOf<TransactionRecord?>(null) }
+    var lastScanBanner by remember { mutableStateOf<ScannerFeedbackBanner?>(null) }
+    var notFoundScannedBarcode by remember { mutableStateOf<String?>(null) }
+    var newProductPrefillBarcode by remember { mutableStateOf<String?>(null) }
 
     val responsiveSpec = rememberResponsiveSpec()
 
     val activeDiscountMap = remember(discounts) {
         discounts.filter { it.active }.associateBy { it.productId }
+    }
+
+    val existingCategories = remember(products) {
+        products.map { it.kategori.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
     }
 
     val totalItems = remember(cart) { cart.sumOf { it.qty } }
@@ -157,68 +175,357 @@ fun PosScreen(
         val match = viewModel.findProductByBarcode(code)
         if (match != null) {
             playBarcodeFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = android.os.SystemClock.elapsedRealtime(),
+                title = match.namaProduk,
+                subtitle = "Kode: ${match.kodeBarcode.ifBlank { code }}",
+                isSuccess = true
+            )
             scannedProductForPopup = match
         } else {
-            viewModel.emitMessage("Produk dengan kode '$code' tidak ditemukan di katalog.")
+            playBarcodeNotFoundFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = android.os.SystemClock.elapsedRealtime(),
+                title = "Tidak ditemukan: $code",
+                isSuccess = false
+            )
+            notFoundScannedBarcode = code
         }
     }
 
     fun handleContinuousBarcodeScanned(rawCode: String) {
         val code = rawCode.trim()
         if (code.isBlank()) return
+        val nowMs = android.os.SystemClock.elapsedRealtime()
         val match = viewModel.findProductByBarcode(code)
         if (match == null) {
-            viewModel.emitMessage("Produk '$code' tidak ditemukan.")
+            playBarcodeNotFoundFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = nowMs,
+                title = "Produk tidak ditemukan",
+                subtitle = code,
+                isSuccess = false
+            )
+            showScannerDialog = false
+            notFoundScannedBarcode = code
             return
         }
         val groups = LocalPosExtrasStore.getProductVariants(context, match.id)
         if (groups.isNotEmpty()) {
+            playBarcodeFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = nowMs,
+                title = match.namaProduk,
+                subtitle = "Pilih varian terlebih dahulu",
+                isSuccess = true,
+                isWarning = true
+            )
             showScannerDialog = false
             variantPopupState = match to (groups to 1)
         } else if (!match.isUnlimitedStock && match.stok <= 0) {
+            playBarcodeNotFoundFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = nowMs,
+                title = "Stok habis: ${match.namaProduk}",
+                subtitle = "Stok saat ini 0 ${match.satuan}",
+                isSuccess = true,
+                isWarning = true
+            )
             viewModel.emitMessage("Stok '${match.namaProduk}' sedang habis.")
         } else {
+            val prevQty = cart.filter { it.productId == match.id }.sumOf { it.qty }
             viewModel.addToCart(match)
-            viewModel.emitMessage("+1 ${match.namaProduk}")
+            playBarcodeFeedback(context, scannerSettings)
+            lastScanBanner = ScannerFeedbackBanner(
+                id = nowMs,
+                title = "+1 ${match.namaProduk}",
+                subtitle = "Di keranjang: ${Formatters.number(prevQty + 1)} ${match.satuan}",
+                isSuccess = true
+            )
         }
     }
 
     val hardwareModifier = Modifier.hardwareBarcodeScanner(
         enabled = scannerSettings.mode != ScannerMode.CAMERA_ONLY &&
             !showScannerDialog && !showSplitItemDialog &&
-            editingCartItem == null && scannedProductForPopup == null,
+            editingCartItem == null && scannedProductForPopup == null &&
+            notFoundScannedBarcode == null && newProductPrefillBarcode == null,
         autoSubmitEnterTab = scannerSettings.autoSubmitHid
     ) { code ->
         handleBarcodeScanned(code)
     }
 
-    val posHeaderBlock: @Composable (Boolean) -> Unit = { isCompactLandscape ->
-        Surface(color = PureWhite, shadowElevation = 2.dp) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (isCompactLandscape) 12.dp else 16.dp, vertical = if (isCompactLandscape) 8.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+    val posHeaderBlock: @Composable (Boolean, Dp) -> Unit = { isCompactLandscape, catalogPaneWidth ->
+        Surface(color = PureWhite, shadowElevation = if (isCompactLandscape) 1.dp else 2.dp) {
+            if (isCompactLandscape) {
+                val singleRowToolbar = catalogPaneWidth >= 540.dp
+                val isNormalSelected = posEntryMode == PosEntryMode.NORMAL
+                val isThumb = catalogViewMode == PosCatalogViewMode.THUMBNAIL
+                val thumbActive = posEntryMode == PosEntryMode.NORMAL && isThumb
+                val listActive = posEntryMode == PosEntryMode.NORMAL && !isThumb
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val modeSegmentedPill: @Composable () -> Unit = {
+                        Surface(
+                            color = SlateBackground,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SlateBorder)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Surface(
+                                    color = if (isNormalSelected) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable { posEntryMode = PosEntryMode.NORMAL }
+                                        .testTag("pos_mode_normal_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Normal",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (isNormalSelected) OnBrandWhite else SlateTextPrimary
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = if (!isNormalSelected) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable { posEntryMode = PosEntryMode.CUSTOM }
+                                        .testTag("pos_mode_custom_button")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Custom",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (!isNormalSelected) OnBrandWhite else SlateTextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val viewModePill: @Composable (Boolean) -> Unit = { showLabels ->
+                        Surface(
+                            color = SlateBackground,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SlateBorder),
+                            modifier = Modifier.testTag("pos_catalog_view_mode_switch")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Surface(
+                                    color = if (thumbActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            catalogViewMode = PosCatalogViewMode.THUMBNAIL
+                                            posEntryMode = PosEntryMode.NORMAL
+                                        }
+                                        .testTag("pos_view_mode_thumbnail")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.GridView,
+                                            contentDescription = "Mode Grid",
+                                            tint = if (thumbActive) OnBrandWhite else SlateTextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        if (showLabels) {
+                                            Text(
+                                                text = "Grid",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = if (thumbActive) OnBrandWhite else SlateTextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    color = if (listActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            catalogViewMode = PosCatalogViewMode.LIST
+                                            posEntryMode = PosEntryMode.NORMAL
+                                        }
+                                        .testTag("pos_view_mode_list")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                            contentDescription = "Mode List",
+                                            tint = if (listActive) OnBrandWhite else SlateTextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        if (showLabels) {
+                                            Text(
+                                                text = "List",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = if (listActive) OnBrandWhite else SlateTextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val scanQuickButton: @Composable () -> Unit = {
+                        Surface(
+                            color = PrimaryBlueContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.2.dp, PrimaryBlue.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showScannerDialog = true }
+                                .testTag("pos_scan_toggle_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.QrCodeScanner,
+                                    contentDescription = "Scan QR / Barcode Produk",
+                                    tint = PrimaryBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Scan Cepat",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    if (singleRowToolbar) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            modeSegmentedPill()
+                            viewModePill(catalogPaneWidth >= 640.dp)
+                            Spacer(Modifier.weight(1f))
+                            scanQuickButton()
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (isNormalSelected) "Kasir POS" else "POS Custom",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SlateTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                viewModePill(false)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                modeSegmentedPill()
+                                Spacer(Modifier.weight(1f))
+                                scanQuickButton()
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = SlateBorder)
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (posEntryMode == PosEntryMode.NORMAL) {
-                                "Transaksi POS (Normal)"
-                            } else {
-                                "Transaksi POS (Custom)"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = SlateTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!isCompactLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (posEntryMode == PosEntryMode.NORMAL) {
+                                    "Transaksi POS (Normal)"
+                                } else {
+                                    "Transaksi POS (Custom)"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 text = if (posEntryMode == PosEntryMode.NORMAL) {
                                     "Pilih produk dari katalog atau scan barcode"
@@ -231,150 +538,93 @@ fun PosScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = SlateBackground,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, SlateBorder),
-                        modifier = Modifier.testTag("pos_catalog_view_mode_switch")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            val isThumb = catalogViewMode == PosCatalogViewMode.THUMBNAIL
-                            val thumbActive = posEntryMode == PosEntryMode.NORMAL && isThumb
-                            val listActive = posEntryMode == PosEntryMode.NORMAL && !isThumb
-                            Surface(
-                                color = if (thumbActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
-                                shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 34.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .clickable {
-                                        catalogViewMode = PosCatalogViewMode.THUMBNAIL
-                                        posEntryMode = PosEntryMode.NORMAL
-                                    }
-                                    .testTag("pos_view_mode_thumbnail")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.GridView,
-                                        contentDescription = "Mode Thumbnail",
-                                        tint = if (thumbActive) OnBrandWhite else SlateTextSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "Thumbnail",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (thumbActive) OnBrandWhite else SlateTextPrimary
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                color = if (listActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
-                                shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 34.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .clickable {
-                                        catalogViewMode = PosCatalogViewMode.LIST
-                                        posEntryMode = PosEntryMode.NORMAL
-                                    }
-                                    .testTag("pos_view_mode_list")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                        contentDescription = "Mode List",
-                                        tint = if (listActive) OnBrandWhite else SlateTextSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "List",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (listActive) OnBrandWhite else SlateTextPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (isCompactLandscape) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val isNormalSelected = posEntryMode == PosEntryMode.NORMAL
-                        FilterChip(
-                            selected = isNormalSelected,
-                            onClick = { posEntryMode = PosEntryMode.NORMAL },
-                            label = { Text("Normal", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlue,
-                                selectedLabelColor = OnBrandWhite,
-                                containerColor = SlateBackground,
-                                labelColor = SlateTextPrimary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = isNormalSelected, borderColor = SlateBorder),
-                            modifier = Modifier.heightIn(min = 40.dp).testTag("pos_mode_normal_button")
-                        )
-                        FilterChip(
-                            selected = !isNormalSelected,
-                            onClick = { posEntryMode = PosEntryMode.CUSTOM },
-                            label = { Text("Custom", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlue,
-                                selectedLabelColor = OnBrandWhite,
-                                containerColor = SlateBackground,
-                                labelColor = SlateTextPrimary
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(enabled = true, selected = !isNormalSelected, borderColor = SlateBorder),
-                            modifier = Modifier.heightIn(min = 40.dp).testTag("pos_mode_custom_button")
-                        )
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
                         Surface(
-                            color = PrimaryBlueContainer,
+                            color = SlateBackground,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.2.dp, PrimaryBlue.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showScannerDialog = true }
-                                .testTag("pos_scan_toggle_button")
+                            border = BorderStroke(1.dp, SlateBorder),
+                            modifier = Modifier.testTag("pos_catalog_view_mode_switch")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan QR / Barcode Produk", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                                Text("Scan Cepat", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PrimaryBlue, maxLines = 1)
+                                val isThumb = catalogViewMode == PosCatalogViewMode.THUMBNAIL
+                                val thumbActive = posEntryMode == PosEntryMode.NORMAL && isThumb
+                                val listActive = posEntryMode == PosEntryMode.NORMAL && !isThumb
+                                Surface(
+                                    color = if (thumbActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            catalogViewMode = PosCatalogViewMode.THUMBNAIL
+                                            posEntryMode = PosEntryMode.NORMAL
+                                        }
+                                        .testTag("pos_view_mode_thumbnail")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.GridView,
+                                            contentDescription = "Mode Thumbnail",
+                                            tint = if (thumbActive) OnBrandWhite else SlateTextSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Thumbnail",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (thumbActive) OnBrandWhite else SlateTextPrimary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = if (listActive) PrimaryBlue else androidx.compose.ui.graphics.Color.Transparent,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 34.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .clickable {
+                                            catalogViewMode = PosCatalogViewMode.LIST
+                                            posEntryMode = PosEntryMode.NORMAL
+                                        }
+                                        .testTag("pos_view_mode_list")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                            contentDescription = "Mode List",
+                                            tint = if (listActive) OnBrandWhite else SlateTextSecondary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "List",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (listActive) OnBrandWhite else SlateTextPrimary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                } else {
                     Surface(
                         color = PrimaryBlueContainer,
                         shape = RoundedCornerShape(12.dp),
@@ -475,19 +725,16 @@ fun PosScreen(
         }
     }
 
-    val posBodyContent: @Composable () -> Unit = {
+    val posBodyContent: @Composable (Int, Boolean) -> Unit = { resolvedCols, isCompactLandscape ->
         if (posEntryMode == PosEntryMode.NORMAL) {
             NormalPosCatalogPanel(
                 products = products,
                 cart = cart,
                 activeDiscountMap = activeDiscountMap,
                 catalogViewMode = catalogViewMode,
-                gridColumns = if (responsiveSpec.useTwoPanePos) {
-                    if (responsiveSpec.windowWidthDp >= 900.dp) 3 else 2
-                } else {
-                    responsiveSpec.posGridColumns
-                },
-                horizontalPadding = if (responsiveSpec.useTwoPanePos) 10.dp else responsiveSpec.horizontalPadding,
+                gridColumns = resolvedCols,
+                horizontalPadding = if (isCompactLandscape) 12.dp else responsiveSpec.horizontalPadding,
+                isCompactLandscape = isCompactLandscape,
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 selectedCategory = selectedCategory,
@@ -520,39 +767,49 @@ fun PosScreen(
     }
 
     if (responsiveSpec.useTwoPanePos) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(SlateBackground)
                 .then(hardwareModifier)
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(0.60f)
-                    .fillMaxHeight()
-            ) {
-                posHeaderBlock(true)
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    posBodyContent()
-                }
+            val cartPaneWidth = (maxWidth * 0.36f).coerceIn(270.dp, 360.dp)
+            val catalogPaneWidth = (maxWidth - cartPaneWidth - 1.dp).coerceAtLeast(320.dp)
+            val landscapeCols = when {
+                catalogPaneWidth >= 700.dp -> 4
+                catalogPaneWidth >= 460.dp -> 3
+                else -> 2
             }
-            VerticalDivider(thickness = 1.dp, color = SlateBorder)
-            LandscapeCartPane(
-                cart = cart,
-                totalItems = totalItems,
-                totalPrice = totalPrice,
-                totalDiscountSaved = totalDiscountSaved,
-                onIncrement = { viewModel.incrementCartItem(it) },
-                onDecrement = { viewModel.decrementCartItem(it) },
-                onEdit = { editingCartItem = it },
-                onDelete = { viewModel.removeCartItem(it.productId) },
-                onClear = { viewModel.clearCart() },
-                onSplitPay = { showSplitItemDialog = true },
-                onCheckout = onNavigateToCheckout,
-                modifier = Modifier
-                    .weight(0.40f)
-                    .fillMaxHeight()
-            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    posHeaderBlock(true, catalogPaneWidth)
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        posBodyContent(landscapeCols, true)
+                    }
+                }
+                VerticalDivider(thickness = 1.dp, color = SlateBorder)
+                LandscapeCartPane(
+                    cart = cart,
+                    totalItems = totalItems,
+                    totalPrice = totalPrice,
+                    totalDiscountSaved = totalDiscountSaved,
+                    onIncrement = { viewModel.incrementCartItem(it) },
+                    onDecrement = { viewModel.decrementCartItem(it) },
+                    onEdit = { editingCartItem = it },
+                    onDelete = { viewModel.removeCartItem(it.productId) },
+                    onClear = { viewModel.clearCart() },
+                    onSplitPay = { showSplitItemDialog = true },
+                    onCheckout = onNavigateToCheckout,
+                    modifier = Modifier
+                        .width(cartPaneWidth)
+                        .fillMaxHeight()
+                )
+            }
         }
     } else {
         Column(
@@ -561,9 +818,9 @@ fun PosScreen(
                 .background(SlateBackground)
                 .then(hardwareModifier)
         ) {
-            posHeaderBlock(false)
+            posHeaderBlock(false, responsiveSpec.windowWidthDp)
             Box(modifier = Modifier.weight(1f)) {
-                posBodyContent()
+                posBodyContent(responsiveSpec.posGridColumns, false)
             }
             // Bottom bar khusus portrait (pada mode landscape keranjang & checkout ada di panel kanan)
 
@@ -678,15 +935,60 @@ fun PosScreen(
 
     if (showScannerDialog) {
         CameraBarcodeScannerDialog(
-            onDismiss = { showScannerDialog = false },
+            onDismiss = {
+                showScannerDialog = false
+                lastScanBanner = null
+            },
             scannerSettings = scannerSettings,
             allowContinuous = true,
+            lastScanStatus = lastScanBanner,
+            suppressInternalSuccessSound = true,
             onContinuousCodeDetected = { code ->
                 handleContinuousBarcodeScanned(code)
             },
             onCodeDetected = { code ->
                 showScannerDialog = false
                 handleBarcodeScanned(code)
+            }
+        )
+    }
+
+    notFoundScannedBarcode?.let { missingCode ->
+        ScannedProductNotFoundDialog(
+            barcode = missingCode,
+            onDismiss = { notFoundScannedBarcode = null },
+            onSaveProduct = {
+                notFoundScannedBarcode = null
+                newProductPrefillBarcode = missingCode
+            }
+        )
+    }
+
+    newProductPrefillBarcode?.let { prefillCode ->
+        ManualProductDialog(
+            initial = null,
+            initialBarcode = prefillCode,
+            existingCategories = existingCategories,
+            viewModel = viewModel,
+            onDismiss = { newProductPrefillBarcode = null },
+            onSave = { barcode, nama, kategori, beli, jual, stok, satuan, foto, expDate, variantGroups ->
+                viewModel.saveProduct(
+                    existingId = null,
+                    kodeBarcode = barcode,
+                    namaProduk = nama,
+                    kategori = kategori,
+                    hargaBeli = beli,
+                    hargaJual = jual,
+                    stok = stok,
+                    satuan = satuan,
+                    fotoUrl = foto,
+                    expiredDate = expDate,
+                    onSavedProductId = { savedId ->
+                        LocalPosExtrasStore.saveProductVariants(context, savedId, variantGroups)
+                    }
+                ) {
+                    newProductPrefillBarcode = null
+                }
             }
         )
     }
@@ -785,7 +1087,8 @@ private fun NormalPosCatalogPanel(
     activeDiscountMap: Map<String, ProductDiscount>,
     catalogViewMode: PosCatalogViewMode,
     gridColumns: Int,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
+    isCompactLandscape: Boolean = false,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     selectedCategory: String,
@@ -812,8 +1115,11 @@ private fun NormalPosCatalogPanel(
     val cartMap = remember(cart) { cart.associateBy { it.productId } }
 
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(
+            horizontal = horizontalPadding,
+            vertical = if (isCompactLandscape) 10.dp else 14.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 10.dp),
         modifier = Modifier
             .fillMaxSize()
             .testTag("pos_normal_catalog_panel")
@@ -824,8 +1130,18 @@ private fun NormalPosCatalogPanel(
                 onValueChange = onSearchQueryChange,
                 label = { Text("Cari Produk / Barcode / Kategori") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.testTag("pos_normal_search_clear_btn")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Hapus pencarian", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("pos_normal_search_input")
@@ -834,7 +1150,10 @@ private fun NormalPosCatalogPanel(
 
         if (categories.size > 1) {
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     items(categories, key = { it }) { cat ->
                         FilterChip(
                             selected = selectedCategory == cat,
@@ -843,6 +1162,7 @@ private fun NormalPosCatalogPanel(
                                 Text(
                                     text = cat,
                                     style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selectedCategory == cat) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1
                                 )
                             },
@@ -850,9 +1170,7 @@ private fun NormalPosCatalogPanel(
                                 selectedContainerColor = PrimaryBlueContainer,
                                 selectedLabelColor = PrimaryBlue
                             ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("pos_category_chip_$cat")
+                            modifier = Modifier.testTag("pos_category_chip_$cat")
                         )
                     }
                 }
@@ -898,8 +1216,10 @@ private fun NormalPosCatalogPanel(
             val rows = filteredProducts.chunked(safeCols)
             items(rows, key = { row -> row.joinToString("_") { it.id } }) { rowProducts ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 8.dp else 10.dp)
                 ) {
                     rowProducts.forEach { prod ->
                         val discount = activeDiscountMap[prod.id]
@@ -916,16 +1236,17 @@ private fun NormalPosCatalogPanel(
                             ),
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .testTag("pos_catalog_product_${prod.id}")
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .fillMaxSize()
                                     .clickable(enabled = !outOfStock) {
                                         onAddProduct(prod)
                                     }
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    .padding(if (isCompactLandscape) 8.dp else 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     ProductThumbnail(
@@ -933,7 +1254,7 @@ private fun NormalPosCatalogPanel(
                                         name = prod.namaProduk,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(92.dp)
+                                            .height(if (isCompactLandscape) 74.dp else 92.dp)
                                     )
                                     if (discount != null) {
                                         Surface(
@@ -948,6 +1269,23 @@ private fun NormalPosCatalogPanel(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = SuccessGreen,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (cartItem != null) {
+                                        Surface(
+                                            color = PrimaryBlue,
+                                            shape = CircleShape,
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "${Formatters.number(cartItem.qty)}x",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = OnBrandWhite,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -975,6 +1313,8 @@ private fun NormalPosCatalogPanel(
                                     overflow = TextOverflow.Ellipsis
                                 )
 
+                                Spacer(modifier = Modifier.weight(1f))
+
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1000,28 +1340,37 @@ private fun NormalPosCatalogPanel(
                                 }
 
                                 if (cartItem != null) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        color = PrimaryBlueContainer.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
                                     ) {
-                                        IconButton(
-                                            onClick = { onDecrementCart(prod.id) },
-                                            modifier = Modifier.testTag("pos_catalog_dec_${prod.id}")
+                                        Row(
+                                            modifier = Modifier.fillMaxSize(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}", modifier = Modifier.size(20.dp))
-                                        }
-                                        Text(
-                                            text = Formatters.number(cartItem.qty),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = PrimaryBlue
-                                        )
-                                        IconButton(
-                                            onClick = { onIncrementCart(prod.id) },
-                                            modifier = Modifier.testTag("pos_catalog_inc_${prod.id}")
-                                        ) {
-                                            Icon(Icons.Default.Add, contentDescription = "Tambah ${prod.namaProduk}", tint = PrimaryBlue, modifier = Modifier.size(20.dp))
+                                            IconButton(
+                                                onClick = { onDecrementCart(prod.id) },
+                                                modifier = Modifier.testTag("pos_catalog_dec_${prod.id}")
+                                            ) {
+                                                Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                            }
+                                            Text(
+                                                text = Formatters.number(cartItem.qty),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = PrimaryBlue,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            IconButton(
+                                                onClick = { onIncrementCart(prod.id) },
+                                                modifier = Modifier.testTag("pos_catalog_inc_${prod.id}")
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = "Tambah ${prod.namaProduk}", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                            }
                                         }
                                     }
                                 } else {
@@ -1033,15 +1382,16 @@ private fun NormalPosCatalogPanel(
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(38.dp)
+                                            .height(48.dp)
                                             .testTag("pos_catalog_add_${prod.id}")
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(
                                             text = if (outOfStock) "Habis" else "Tambah",
                                             style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -1152,29 +1502,30 @@ private fun NormalPosCatalogPanel(
                         Spacer(Modifier.width(8.dp))
 
                         if (cartItem != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { onDecrementCart(prod.id) },
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .testTag("pos_catalog_dec_${prod.id}")
-                                ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}")
-                                }
-                                Text(
-                                    text = Formatters.number(cartItem.qty),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = PrimaryBlue,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
-                                )
-                                IconButton(
-                                    onClick = { onIncrementCart(prod.id) },
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .testTag("pos_catalog_inc_${prod.id}")
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Tambah ${prod.namaProduk}", tint = PrimaryBlue)
+                            Surface(
+                                color = PrimaryBlueContainer.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onDecrementCart(prod.id) },
+                                        modifier = Modifier.testTag("pos_catalog_dec_${prod.id}")
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = "Kurangi ${prod.namaProduk}", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                    }
+                                    Text(
+                                        text = Formatters.number(cartItem.qty),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = PrimaryBlue,
+                                        modifier = Modifier.padding(horizontal = 2.dp)
+                                    )
+                                    IconButton(
+                                        onClick = { onIncrementCart(prod.id) },
+                                        modifier = Modifier.testTag("pos_catalog_inc_${prod.id}")
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = "Tambah ${prod.namaProduk}", tint = PrimaryBlue, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         } else {
@@ -1183,14 +1534,14 @@ private fun NormalPosCatalogPanel(
                                 enabled = !outOfStock,
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("pos_catalog_add_${prod.id}")
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (outOfStock) "Habis" else "Tambah", fontWeight = FontWeight.Bold)
+                                Text(if (outOfStock) "Habis" else "Tambah", fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -2012,84 +2363,153 @@ private fun LandscapeCartPane(
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Header aligned cleanly with left landscape toolbar (min 60dp + bottom hairline divider)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SlateBackground.copy(alpha = 0.7f))
+                    .heightIn(min = 60.dp)
+                    .background(SlateBackground.copy(alpha = 0.65f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        color = PrimaryBlueContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.ShoppingCart,
+                                contentDescription = null,
+                                tint = PrimaryBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                     Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Keranjang",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateTextPrimary,
+                                maxLines = 1
+                            )
+                            if (totalItems > 0) {
+                                Surface(
+                                    color = PrimaryBlue,
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = Formatters.number(totalItems),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = OnBrandWhite,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = "Keranjang",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = SlateTextPrimary
-                        )
-                        Text(
-                            text = "${Formatters.number(totalItems)} item dipilih",
+                            text = if (totalItems > 0) "${Formatters.number(cart.size)} jenis produk" else "Siap menerima pesanan",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SlateTextSecondary
+                            color = SlateTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 if (cart.isNotEmpty()) {
                     TextButton(
                         onClick = onClear,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("pos_landscape_clear_cart_btn")
                     ) {
-                        Text("Kosongkan", color = DangerRed, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Kosongkan",
+                            color = DangerRed,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
-            HorizontalDivider(color = SlateBorder)
+            HorizontalDivider(thickness = 1.dp, color = SlateBorder)
 
             if (cart.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(20.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = SlateTextMuted, modifier = Modifier.size(32.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = SlateBackground,
+                            shape = CircleShape,
+                            modifier = Modifier.size(56.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.ShoppingCart,
+                                    contentDescription = null,
+                                    tint = SlateTextMuted,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
                         Text(
-                            text = "Belum ada produk",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "Keranjang Kosong",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
                             color = SlateTextSecondary
                         )
                         Text(
-                            text = "Pilih produk di katalog kiri atau gunakan Scan Cepat.",
+                            text = "Ketuk produk di sebelah kiri atau tekan Scan Cepat untuk menambah.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SlateTextMuted
+                            color = SlateTextMuted,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                     contentPadding = PaddingValues(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(cart, key = { it.productId }) { item ->
                         Card(
-                            shape = RoundedCornerShape(10.dp),
-                            colors = CardDefaults.cardColors(containerColor = SlateBackground.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = PureWhite),
                             border = BorderStroke(1.dp, SlateBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -2113,70 +2533,90 @@ private fun LandscapeCartPane(
                                         Text(
                                             text = "${Formatters.rupiah(item.hargaJual)} / ${item.satuan.ifBlank { "pcs" }}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = SlateTextSecondary
+                                            color = SlateTextSecondary,
+                                            maxLines = 1
                                         )
                                     }
                                     Text(
                                         text = Formatters.rupiah(item.subtotal),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = PrimaryBlue
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = PrimaryBlue,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
+                                HorizontalDivider(thickness = 0.5.dp, color = SlateBorder.copy(alpha = 0.7f))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { onEdit(item) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit ${item.namaProduk}", tint = SlateTextSecondary, modifier = Modifier.size(16.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { onEdit(item) }) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Edit ${item.namaProduk}",
+                                                tint = SlateTextSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
-                                        IconButton(
-                                            onClick = { onDelete(item) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
-                                        ) {
-                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus ${item.namaProduk}", tint = DangerRed, modifier = Modifier.size(16.dp))
+                                        IconButton(onClick = { onDelete(item) }) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "Hapus ${item.namaProduk}",
+                                                tint = DangerRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Surface(
-                                            color = PureWhite,
+                                            color = SlateBackground,
                                             shape = RoundedCornerShape(8.dp),
                                             border = BorderStroke(1.dp, SlateBorder),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .size(30.dp)
+                                                .size(32.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { onDecrement(item.productId) }
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Remove, contentDescription = "Kurangi ${item.namaProduk}", tint = SlateTextPrimary, modifier = Modifier.size(16.dp))
+                                                Icon(
+                                                    Icons.Default.Remove,
+                                                    contentDescription = "Kurangi ${item.namaProduk}",
+                                                    tint = SlateTextPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             }
                                         }
                                         Text(
                                             text = Formatters.number(item.qty),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SlateTextPrimary
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = SlateTextPrimary,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.width(24.dp)
                                         )
                                         Surface(
                                             color = PrimaryBlue,
                                             shape = RoundedCornerShape(8.dp),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .size(30.dp)
+                                                .size(32.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { onIncrement(item.productId) }
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Default.Add, contentDescription = "Tambah ${item.namaProduk}", tint = OnBrandWhite, modifier = Modifier.size(16.dp))
+                                                Icon(
+                                                    Icons.Default.Add,
+                                                    contentDescription = "Tambah ${item.namaProduk}",
+                                                    tint = OnBrandWhite,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -2187,65 +2627,119 @@ private fun LandscapeCartPane(
                 }
             }
 
-            HorizontalDivider(color = SlateBorder)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PureWhite)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                color = PureWhite,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (totalDiscountSaved > 0L) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Hemat Diskon", style = MaterialTheme.typography.labelSmall, color = SuccessGreen)
-                        Text("-${Formatters.rupiah(totalDiscountSaved)}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = SuccessGreen)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Total", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = SlateTextSecondary)
-                    Text(
-                        text = Formatters.rupiah(totalPrice),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = PrimaryBlue,
-                        modifier = Modifier.testTag("pos_total_price")
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onSplitPay,
-                        enabled = totalItems > 0,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(thickness = 1.dp, color = SlateBorder)
+                    Column(
                         modifier = Modifier
-                            .weight(0.85f)
-                            .height(48.dp)
-                            .testTag("pos_split_pay_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, PrimaryBlue),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Group, contentDescription = "Bayar Terpisah", tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Terpisah", color = PrimaryBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    }
-                    Button(
-                        onClick = onCheckout,
-                        enabled = totalItems > 0,
-                        modifier = Modifier
-                            .weight(1.35f)
-                            .height(48.dp)
-                            .testTag("pos_beli_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
-                    ) {
-                        Text("Beli", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        if (totalDiscountSaved > 0L) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Hemat Diskon",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SuccessGreen
+                                )
+                                Text(
+                                    "-${Formatters.rupiah(totalDiscountSaved)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SuccessGreen,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Total Bayar",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = SlateTextSecondary
+                            )
+                            Text(
+                                text = Formatters.rupiah(totalPrice),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = PrimaryBlue,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("pos_total_price")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onSplitPay,
+                                enabled = totalItems > 0,
+                                modifier = Modifier
+                                    .weight(0.95f)
+                                    .height(50.dp)
+                                    .testTag("pos_split_pay_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.2.dp, if (totalItems > 0) PrimaryBlue else SlateBorder),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Group,
+                                    contentDescription = "Bayar Terpisah",
+                                    tint = if (totalItems > 0) PrimaryBlue else SlateTextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "Terpisah",
+                                    color = if (totalItems > 0) PrimaryBlue else SlateTextMuted,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Button(
+                                onClick = onCheckout,
+                                enabled = totalItems > 0,
+                                modifier = Modifier
+                                    .weight(1.35f)
+                                    .height(50.dp)
+                                    .testTag("pos_beli_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.PointOfSale,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Beli",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }

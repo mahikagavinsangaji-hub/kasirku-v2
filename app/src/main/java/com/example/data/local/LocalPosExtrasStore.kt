@@ -82,7 +82,7 @@ data class ReceiptExtraSettings(
     val tampilCatatanItem: Boolean = true,
     val tampilInfoLoyalty: Boolean = true,
     val tampilInfoNonTunai: Boolean = false,
-    val tampilQrTransaksi: Boolean = true,
+    val tampilQrTransaksi: Boolean = false,
     val tampilFooterPromo: Boolean = true,
     val feedLinesMinimal: Int = 1 // 0..3 baris feed bawah sebelum potong kertas
 )
@@ -373,20 +373,37 @@ object LocalPosExtrasStore {
     // --- 5. Pengaturan Tambahan Tata Letak Struk ---
 
     fun getReceiptExtraSettings(context: Context): ReceiptExtraSettings {
-        val raw = prefs(context).getString(KEY_RECEIPT_EXTRA, null) ?: return ReceiptExtraSettings()
+        val sp = prefs(context)
+        val raw = sp.getString(KEY_RECEIPT_EXTRA, null)
+        val migratedKey = "receipt_qr_default_off_v1"
+        val needMigration = !sp.getBoolean(migratedKey, false)
+        if (raw == null) {
+            if (needMigration) {
+                sp.edit().putBoolean(migratedKey, true).apply()
+            }
+            return ReceiptExtraSettings()
+        }
         return runCatching {
             val o = JSONObject(raw)
-            ReceiptExtraSettings(
+            val parsed = ReceiptExtraSettings(
                 headerSubtitle = o.optString("header_subtitle", ""),
                 tampilModeLayanan = o.optBoolean("tampil_mode_layanan", true),
                 tampilNoWaPelanggan = o.optBoolean("tampil_no_wa_pelanggan", false),
                 tampilCatatanItem = o.optBoolean("tampil_catatan_item", true),
                 tampilInfoLoyalty = o.optBoolean("tampil_info_loyalty", true),
                 tampilInfoNonTunai = o.optBoolean("tampil_info_non_tunai", false),
-                tampilQrTransaksi = o.optBoolean("tampil_qr_transaksi", true),
+                tampilQrTransaksi = if (needMigration) false else o.optBoolean("tampil_qr_transaksi", false),
                 tampilFooterPromo = o.optBoolean("tampil_footer_promo", true),
                 feedLinesMinimal = o.optInt("feed_lines_minimal", 1).coerceIn(0, 3)
             )
+            if (needMigration) {
+                o.put("tampil_qr_transaksi", false)
+                sp.edit()
+                    .putString(KEY_RECEIPT_EXTRA, o.toString())
+                    .putBoolean(migratedKey, true)
+                    .apply()
+            }
+            parsed
         }.getOrDefault(ReceiptExtraSettings())
     }
 

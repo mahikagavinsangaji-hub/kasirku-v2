@@ -49,6 +49,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +99,9 @@ fun PendingOrdersScreen(
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
     val queueDao = remember(context) { KasirDatabase.getInstance(context).queueV2Dao() }
     val queueOrders by queueDao.observeActiveQueueOrders().collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeOnlineOrders = remember(queueOrders) {
+        queueOrders.filter { it.isActiveQueueOrder() }
+    }
 
     val pendingOrders = remember(transactions) {
         transactions.filter {
@@ -105,10 +109,23 @@ fun PendingOrdersScreen(
         }
     }
 
+    DisposableEffect(context) {
+        com.example.sync.OrderNotificationHelper.setPesananScreenVisible(context, true)
+        onDispose {
+            com.example.sync.OrderNotificationHelper.setPesananScreenVisible(context, false)
+        }
+    }
+
     var activeTab by remember { mutableIntStateOf(if (!focusOrderId.isNullOrBlank()) 1 else 0) }
     LaunchedEffect(focusOrderId) {
         if (!focusOrderId.isNullOrBlank()) {
             activeTab = 1
+        }
+    }
+    LaunchedEffect(activeTab, activeOnlineOrders.size) {
+        if (activeTab == 1) {
+            val latestMs = activeOnlineOrders.maxOfOrNull { it.updatedAtMs } ?: System.currentTimeMillis()
+            com.example.sync.OrderNotificationHelper.markPesananOpened(context, latestMs)
         }
     }
 
@@ -143,7 +160,7 @@ fun PendingOrdersScreen(
                 Tab(
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
-                    text = { Text("Antrean Online (${Formatters.number(queueOrders.size)})", maxLines = 1) },
+                    text = { Text("Antrean Online (${Formatters.number(activeOnlineOrders.size)})", maxLines = 1) },
                     modifier = Modifier.testTag("pending_tab_online_v2")
                 )
             }
@@ -153,7 +170,12 @@ fun PendingOrdersScreen(
             QueueV2BoardContent(
                 focusOrderId = focusOrderId,
                 onClearFocus = onClearFocus,
-                onFeedback = { msg -> viewModel.emitMessage(msg) }
+                onFeedback = { msg -> viewModel.emitMessage(msg) },
+                onOrderCompleted = { completed ->
+                    viewModel.recordCompletedOnlineOrder(completed) {
+                        viewModel.emitMessage("Pesanan ${completed.queueCode.ifBlank { completed.id.takeLast(5) }} selesai & masuk Riwayat Transaksi.")
+                    }
+                }
             )
         } else {
         Surface(color = PureWhite, shadowElevation = 2.dp) {

@@ -265,6 +265,7 @@ function kasirku_v2_allowed_transitions(string $paymentMethod): array
         ];
     }
     return [
+        'MENUNGGU_VALIDASI' => ['MENUNGGU_UPLOAD_BUKTI', 'DIPROSES', 'DITOLAK', 'DIBATALKAN'],
         'MENUNGGU_UPLOAD_BUKTI' => ['MENUNGGU_VALIDASI_BAYAR', 'DIBATALKAN'],
         'MENUNGGU_VALIDASI_BAYAR' => ['DIPROSES', 'MENUNGGU_UPLOAD_BUKTI', 'DITOLAK', 'DIBATALKAN'],
         'DIPROSES' => ['SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN'],

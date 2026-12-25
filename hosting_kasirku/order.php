@@ -38,6 +38,53 @@ function ku_https_url(string $url): string
     return (stripos($u, 'https://') === 0) ? $u : '';
 }
 
+function ku_fetch_payment_config_for_order(PDO $pdo, array $order): ?array
+{
+    $method = strtoupper((string)($order['payment_method'] ?? 'TUNAI'));
+    if ($method === 'TUNAI') {
+        return null;
+    }
+    $storeId = (string)($order['store_id'] ?? '');
+    $pmId = trim((string)($order['payment_method_id'] ?? ''));
+    try {
+        $row = null;
+        if ($pmId !== '') {
+            $stmt = $pdo->prepare(
+                'SELECT id, method_type, label, bank_name, account_number, account_holder, qris_image_url, instructions
+                 FROM payment_methods_config
+                 WHERE store_id = ? AND id = ? AND is_active = 1 LIMIT 1'
+            );
+            $stmt->execute([$storeId, $pmId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$row) {
+            $stmt = $pdo->prepare(
+                'SELECT id, method_type, label, bank_name, account_number, account_holder, qris_image_url, instructions
+                 FROM payment_methods_config
+                 WHERE store_id = ? AND method_type = ? AND is_active = 1
+                 ORDER BY sort_order ASC LIMIT 1'
+            );
+            $stmt->execute([$storeId, $method]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$row) {
+            return null;
+        }
+        return [
+            'id' => (string)($row['id'] ?? ''),
+            'method_type' => (string)($row['method_type'] ?? $method),
+            'label' => (string)($row['label'] ?? $method),
+            'bank_name' => (string)($row['bank_name'] ?? ''),
+            'account_number' => (string)($row['account_number'] ?? ''),
+            'account_holder' => (string)($row['account_holder'] ?? ''),
+            'qris_image_url' => ku_https_url((string)($row['qris_image_url'] ?? '')),
+            'instructions' => (string)($row['instructions'] ?? ''),
+        ];
+    } catch (Throwable $ignore) {
+        return null;
+    }
+}
+
 function ku_resolve_store(PDO $pdo, string $outletParam, array &$diag = []): ?array
 {
     $needle = trim($outletParam);
@@ -62,7 +109,6 @@ function ku_resolve_store(PDO $pdo, string $outletParam, array &$diag = []): ?ar
             return reset($uniqueStoreRows);
         }
         if (count($uniqueStoreRows) === 0) {
-            // Fallback jika store_settings belum tersinkron, cek tabel users (1 store_id unik)
             try {
                 $uAll = $pdo->query("SELECT store_id, nama, no_telepon FROM users WHERE store_id IS NOT NULL AND TRIM(store_id) <> '' LIMIT 50");
                 $uRows = $uAll ? ($uAll->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
@@ -89,7 +135,6 @@ function ku_resolve_store(PDO $pdo, string $outletParam, array &$diag = []): ?ar
             } catch (Throwable $ignore) {
                 // Lewati jika tabel users tidak dapat dibaca
             }
-            // Fallback jika users kosong, cek tabel products (1 store_id unik)
             try {
                 $pAll = $pdo->query("SELECT DISTINCT store_id FROM products WHERE store_id IS NOT NULL AND TRIM(store_id) <> '' LIMIT 10");
                 $pRows = $pAll ? ($pAll->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
@@ -184,12 +229,14 @@ try {
     exit;
 }
 
+$reqMethod = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$action = trim((string)($_GET['action'] ?? ''));
 $outletParam = trim((string)($_GET['outlet'] ?? $_GET['store'] ?? $_GET['id'] ?? $_POST['outlet'] ?? ''));
 $storeDiag = [];
 $store = ku_resolve_store($pdo, $outletParam, $storeDiag);
 
-// Endpoint JSON internal untuk kirim pesanan pelanggan tanpa bergantung pada route /api (v1 vs v2)
-if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST' && ((string)($_GET['action'] ?? '')) === 'create_order') {
+// --- Action 1: Buat pesanan pelanggan ---
+if ($reqMethod === 'POST' && $action === 'create_order') {
     header('Content-Type: application/json; charset=utf-8');
     $body = kasirku_get_json_body();
     $postOutlet = trim((string)($body['outlet'] ?? $outletParam));
@@ -200,7 +247,6 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST' && ((st
     $resolvedStoreId = (string)$targetStore['store_id'];
     $body['outlet'] = $resolvedStoreId;
 
-    // Pastikan tabel v2 tersedia sebelum memproses pesanan
     try {
         $pdo->query('SELECT 1 FROM orders LIMIT 1');
     } catch (Throwable $e) {
@@ -235,6 +281,131 @@ if (strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST' && ((st
     kasirku_json_response($resp, 201);
 }
 
+// --- Action 2: Cek status pesanan pelanggan (wajib tracking_token terverifikasi SHA-256) ---
+if ($reqMethod === 'GET' && $action === 'order_status') {
+    header('Content-Type: application/json; charset=utf-8');
+    $orderId = trim((string)($_GET['order_id'] ?? ''));
+    $trackingToken = trim((string)($_GET['token'] ?? kasirku_get_header('X-Order-Token')));
+    if ($orderId === '' || $trackingToken === '') {
+        kasirku_error('ID pesanan dan token pelacakan diperlukan.', 401, 'MISSING_TRACKING_TOKEN');
+    }
+    $stmt = $pdo->prepare(
+        'SELECT id, store_id, queue_date, queue_seq, queue_code, service_mode, table_code,
+                customer_name, payment_method, payment_method_id, payment_status, order_status,
+                grand_total, rejection_reason, is_edited, is_deleted, updated_at_ms
+         FROM orders
+         WHERE id = ? AND tracking_token_hash = ? LIMIT 1'
+    );
+    $stmt->execute([$orderId, hash('sha256', $trackingToken)]);
+    $order = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$order) {
+        kasirku_error('Pesanan tidak ditemukan atau token tidak valid.', 404, 'ORDER_NOT_FOUND');
+    }
+
+    $itStmt = $pdo->prepare(
+        'SELECT item_name, variant_label, qty, unit_price, line_total, item_note
+         FROM order_items WHERE store_id = ? AND order_id = ? ORDER BY id ASC'
+    );
+    $itStmt->execute([(string)$order['store_id'], $orderId]);
+    $items = $itStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $paymentConfig = ku_fetch_payment_config_for_order($pdo, $order);
+
+    unset($order['store_id'], $order['payment_method_id']);
+    kasirku_json_response([
+        'ok' => true,
+        'order' => $order,
+        'items' => $items,
+        'payment_config' => $paymentConfig,
+    ]);
+}
+
+// --- Action 3: Upload bukti pembayaran QRIS / Transfer Bank oleh pelanggan ---
+if ($reqMethod === 'POST' && $action === 'upload_proof') {
+    header('Content-Type: application/json; charset=utf-8');
+    $orderId = trim((string)($_POST['order_id'] ?? ''));
+    $trackingToken = trim((string)($_POST['tracking_token'] ?? kasirku_get_header('X-Order-Token')));
+    if ($orderId === '' || $trackingToken === '') {
+        kasirku_error('ID pesanan dan token pelacakan diperlukan.', 401, 'MISSING_TRACKING_TOKEN');
+    }
+
+    $oStmt = $pdo->prepare(
+        'SELECT * FROM orders WHERE id = ? AND tracking_token_hash = ? AND is_deleted = 0 LIMIT 1'
+    );
+    $oStmt->execute([$orderId, hash('sha256', $trackingToken)]);
+    $order = $oStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$order) {
+        kasirku_error('Pesanan tidak ditemukan atau token tidak valid.', 404, 'ORDER_NOT_FOUND');
+    }
+    if (strtoupper((string)$order['payment_method']) === 'TUNAI') {
+        kasirku_error('Pesanan Tunai tidak memerlukan bukti transfer.', 422, 'NOT_NON_CASH_ORDER');
+    }
+    if ((string)$order['order_status'] !== 'MENUNGGU_UPLOAD_BUKTI') {
+        kasirku_error('Pesanan belum diterima penjual atau tidak sedang menunggu bukti pembayaran.', 409, 'INVALID_ORDER_STATUS');
+    }
+    if (empty($_FILES['proof']) || !is_array($_FILES['proof'])) {
+        kasirku_error('Pilih foto bukti pembayaran (JPG, PNG, atau WEBP) terlebih dahulu.', 422, 'MISSING_FILE');
+    }
+
+    $saved = kasirku_v2_save_private_proof($_FILES['proof'], $config);
+    $nowMs = kasirku_now_ms();
+    $resolvedStoreId = (string)$order['store_id'];
+    $paymentId = kasirku_v2_uuid('pay');
+
+    $pdo->beginTransaction();
+    try {
+        $ins = $pdo->prepare(
+            'INSERT INTO order_payments (id, store_id, order_id, payment_method, amount, proof_storage_key, proof_mime, proof_size, review_status, created_at_ms)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $paymentId, $resolvedStoreId, $orderId, (string)$order['payment_method'],
+            (int)$order['grand_total'], $saved['storage_key'], $saved['mime'],
+            $saved['size'], 'PENDING', $nowMs,
+        ]);
+
+        $upd = $pdo->prepare(
+            "UPDATE orders SET order_status = 'MENUNGGU_VALIDASI_BAYAR', payment_status = 'WAITING_VALIDATION', updated_at_ms = ?, version = version + 1
+             WHERE store_id = ? AND id = ?"
+        );
+        $upd->execute([$nowMs, $resolvedStoreId, $orderId]);
+
+        kasirku_v2_emit_event(
+            $pdo,
+            $resolvedStoreId,
+            $orderId,
+            'PAYMENT_PROOF_UPLOADED',
+            [
+                'order_id' => $orderId,
+                'payment_id' => $paymentId,
+                'queue_code' => (string)$order['queue_code'],
+                'customer_name' => (string)$order['customer_name'],
+                'service_mode' => (string)$order['service_mode'],
+                'payment_method' => (string)$order['payment_method'],
+                'order_status' => 'MENUNGGU_VALIDASI_BAYAR',
+            ],
+            'proof_' . $paymentId
+        );
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $orphanPath = kasirku_v2_resolve_private_proof_path((string)($saved['storage_key'] ?? ''));
+        if ($orphanPath !== null && is_file($orphanPath)) {
+            @unlink($orphanPath);
+        }
+        error_log('[kasirku][order.php][upload_proof] ' . $e->getMessage());
+        kasirku_error('Gagal menyimpan bukti pembayaran.', 500, 'PROOF_SAVE_FAILED');
+    }
+
+    kasirku_json_response([
+        'ok' => true,
+        'order_id' => $orderId,
+        'order_status' => 'MENUNGGU_VALIDASI_BAYAR',
+        'payment_status' => 'WAITING_VALIDATION',
+    ], 201);
+}
+
 header('Content-Type: text/html; charset=utf-8');
 
 if (!$store) {
@@ -245,8 +416,12 @@ if (!$store) {
         : ($storeCount > 1
             ? 'Server memiliki ' . $storeCount . ' toko terdaftar. Gunakan tautan / QR Code terbaru langsung dari menu Atur Produk Menu Web di aplikasi Kasir KU.'
             : 'Gunakan tautan / QR Code terbaru dari menu Atur Produk Menu Web di aplikasi Kasir KU.');
-    $reqLabel = $outletParam !== '' ? ('Parameter yang dicari: <strong>' . ku_e($outletParam) . '</strong>') : 'Parameter <code>outlet</code> belum diisi.';
-    echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outlet Tidak Ditemukan</title><style>body{font-family:system-ui,sans-serif;background:#F8FAFC;color:#0F172A;margin:0;padding:24px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;}.box{max-width:440px;width:100%;background:#fff;border:1px solid #E2E8F0;border-radius:18px;padding:26px;text-align:center;box-shadow:0 10px 30px rgba(15,23,42,.06);}h1{font-size:20px;margin:0 0 8px;}p{color:#475569;font-size:13.5px;line-height:1.5;margin:0 0 12px;}.hint{background:#F1F5F9;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#334155;margin-bottom:12px;}form{display:flex;gap:8px;margin-top:6px;}input{flex:1;min-width:0;border:1px solid #CBD5E1;border-radius:10px;padding:10px 12px;font-size:13.5px;}button{border:none;background:#1D4ED8;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;}</style></head><body><div class="box"><h1>Menu Outlet Tidak Ditemukan</h1><p>' . ku_e($serverHint) . '</p><div class="hint">' . $reqLabel . '</div><p style="font-size:12.5px;">Atau masukkan <strong>ID Toko (STR-...)</strong> secara manual:</p><form method="get" action="order"><input type="text" name="outlet" value="' . ku_e(str_contains(strtolower($outletParam), '<') ? '' : $outletParam) . '" placeholder="Contoh: STR-XXXXXX" required /><button type="submit">Buka Menu</button></form></div></body></html>';
+    $isPlaceholder = $outletParam === '' || str_contains(strtolower($outletParam), '<');
+    $reqLabel = $isPlaceholder
+        ? 'Parameter <code>outlet</code> belum terisi ID toko yang valid.'
+        : ('Parameter yang dicari: <strong>' . ku_e($outletParam) . '</strong>');
+    $safeInputVal = $isPlaceholder ? '' : $outletParam;
+    echo '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outlet Tidak Ditemukan</title><style>body{font-family:system-ui,sans-serif;background:#F8FAFC;color:#0F172A;margin:0;padding:24px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;}.box{max-width:440px;width:100%;background:#fff;border:1px solid #E2E8F0;border-radius:18px;padding:26px;text-align:center;box-shadow:0 10px 30px rgba(15,23,42,.06);}h1{font-size:20px;margin:0 0 8px;}p{color:#475569;font-size:13.5px;line-height:1.5;margin:0 0 12px;}.hint{background:#F1F5F9;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#334155;margin-bottom:12px;}form{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;}input{flex:1 1 180px;min-width:0;border:1px solid #CBD5E1;border-radius:10px;padding:10px 12px;font-size:13.5px;}button{flex:0 0 auto;border:none;background:#1D4ED8;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;}</style></head><body><div class="box"><h1>Menu Outlet Tidak Ditemukan</h1><p>' . ku_e($serverHint) . '</p><div class="hint">' . $reqLabel . '</div><p style="font-size:12.5px;">Atau masukkan <strong>ID Toko (STR-...)</strong> secara manual:</p><form method="get" action="order"><input type="text" name="outlet" value="' . ku_e($safeInputVal) . '" placeholder="Contoh: STR-XXXXXX" required /><button type="submit">Buka Menu</button></form></div></body></html>';
     exit;
 }
 
@@ -260,7 +435,7 @@ $reqMode = strtoupper(trim((string)($_GET['mode'] ?? '')));
 $reqTable = strtoupper(trim((string)($_GET['table'] ?? '')));
 $reqV = (int)($_GET['v'] ?? 0);
 $reqSig = trim((string)($_GET['sig'] ?? ''));
-$initialMode = ($reqMode === 'TAKE_AWAY') ? 'TAKE_AWAY' : (($reqMode === 'DINE_IN' || $reqTable !== '') ? 'DINE_IN' : 'DINE_IN');
+$initialMode = ($reqMode === 'TAKE_AWAY') ? 'TAKE_AWAY' : 'DINE_IN';
 
 $productsStmt = $pdo->prepare(
     'SELECT id, nama_produk, kategori, harga_jual, stok, satuan, foto_url
@@ -297,9 +472,10 @@ foreach ($productRows as $row) {
     ];
 }
 
-// Cek apakah tabel pembayaran v2 & ordering v2 sudah siap
+// Cek kesiapan ordering v2 & muat opsi QRIS / Transfer Bank / Tunai
 $selfOrderReady = false;
-$paymentMethods = [['method_type' => 'TUNAI', 'label' => 'Bayar di Kasir (Tunai)']];
+$paymentMethods = [];
+$hasQrisMethod = false;
 try {
     $pdo->query('SELECT 1 FROM orders LIMIT 1');
     $selfOrderReady = kasirku_v2_flag_enabled($pdo, $storeId, 'self_order_enabled', true);
@@ -311,10 +487,14 @@ try {
     );
     $pmStmt->execute([$storeId]);
     foreach ($pmStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $pm) {
+        $mType = strtoupper((string)($pm['method_type'] ?? 'TUNAI'));
+        if ($mType === 'QRIS') {
+            $hasQrisMethod = true;
+        }
         $paymentMethods[] = [
             'id' => (string)($pm['id'] ?? ''),
-            'method_type' => (string)($pm['method_type'] ?? 'TUNAI'),
-            'label' => (string)($pm['label'] ?? $pm['method_type']),
+            'method_type' => $mType,
+            'label' => (string)($pm['label'] ?? $mType),
             'bank_name' => (string)($pm['bank_name'] ?? ''),
             'account_number' => (string)($pm['account_number'] ?? ''),
             'account_holder' => (string)($pm['account_holder'] ?? ''),
@@ -325,6 +505,28 @@ try {
 } catch (Throwable $ignore) {
     $selfOrderReady = false;
 }
+if (!$hasQrisMethod) {
+    array_unshift($paymentMethods, [
+        'id' => '',
+        'method_type' => 'QRIS',
+        'label' => 'QRIS (Bayar setelah diterima penjual)',
+        'bank_name' => '',
+        'account_number' => '',
+        'account_holder' => '',
+        'qris_image_url' => '',
+        'instructions' => 'Kirim pesanan dulu. Setelah diterima penjual, kode QRIS & tombol upload bukti pembayaran akan tampil otomatis.',
+    ]);
+}
+$paymentMethods[] = [
+    'id' => '',
+    'method_type' => 'TUNAI',
+    'label' => 'Bayar di Kasir (Tunai)',
+    'bank_name' => '',
+    'account_number' => '',
+    'account_holder' => '',
+    'qris_image_url' => '',
+    'instructions' => 'Bayar tunai langsung di kasir saat pesanan diproses atau diambil.',
+];
 
 $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE;
 $safeProductsJson = json_encode($productItems, $jsonFlags) ?: '[]';
@@ -363,48 +565,50 @@ if (str_starts_with($waDigits, '0')) {
     --border: #E2E0DA;
     --danger: #B91C1C;
     --success: #15803D;
+    --warn-bg: #FEF3C7;
+    --warn-ink: #92400E;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
-    margin: 0; padding: 0;
+    margin: 0; padding: 0; width: 100%; overflow-x: hidden;
     background: var(--bg); color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     line-height: 1.45;
   }
-  .shell { max-width: 1040px; margin: 0 auto; min-height: 100vh; padding-bottom: 40px; }
+  .shell { max-width: 1080px; margin: 0 auto; min-height: 100vh; padding-bottom: 48px; }
   .hero {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 22px 20px 18px;
+    padding: 20px 16px 16px;
   }
-  .hero-top { display: flex; align-items: center; gap: 14px; }
+  .hero-top { display: flex; align-items: center; gap: 12px; }
   .store-logo {
-    width: 52px; height: 52px; border-radius: 14px; object-fit: cover;
-    border: 1px solid var(--border); background: var(--surface-alt); flex: 0 0 52px;
+    width: 50px; height: 50px; border-radius: 14px; object-fit: cover;
+    border: 1px solid var(--border); background: var(--surface-alt); flex: 0 0 50px;
   }
   .eyebrow {
     font-size: 11px; font-weight: 700; letter-spacing: .08em;
     text-transform: uppercase; color: var(--accent); margin-bottom: 2px;
   }
-  h1 { margin: 0; font-size: 24px; line-height: 1.2; color: var(--ink); }
-  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  h1 { margin: 0; font-size: clamp(20px, 4.5vw, 26px); line-height: 1.2; color: var(--ink); word-break: break-word; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted); }
   .meta-pill { background: var(--surface-alt); border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; }
   .mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
   .mode-switch {
     display: inline-flex; flex-wrap: wrap; gap: 4px;
     background: var(--surface-alt); border: 1px solid var(--border);
-    border-radius: 999px; padding: 4px;
+    border-radius: 999px; padding: 3px;
   }
   .mode-btn {
     border: none; background: transparent; color: var(--muted);
-    font-size: 13px; font-weight: 600; padding: 8px 14px;
+    font-size: 12.5px; font-weight: 600; padding: 8px 13px;
     border-radius: 999px; cursor: pointer; white-space: nowrap;
   }
   .mode-btn.active { background: var(--accent); color: var(--accent-ink); }
   .header-cart-btn {
     display: inline-flex; align-items: center; gap: 6px;
     border: 1.5px solid var(--accent); background: var(--surface); color: var(--accent);
-    font-size: 13px; font-weight: 700; padding: 8px 14px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700; padding: 8px 13px; border-radius: 999px;
     cursor: pointer; white-space: nowrap;
   }
   .header-cart-btn.has-items { background: var(--accent); color: var(--accent-ink); }
@@ -414,18 +618,19 @@ if (str_starts_with($waDigits, '0')) {
     background: rgba(255,255,255,.24); font-size: 11px; font-weight: 800;
   }
   .header-cart-btn:not(.has-items) .cart-badge { background: var(--surface-alt); color: var(--accent); }
-  .inline-cart {
-    display: none; margin: 14px 20px 0; background: var(--surface);
+  .panel-box {
+    display: none; margin: 14px 16px 0; background: var(--surface);
     border: 1.5px solid var(--accent); border-radius: 18px; padding: 16px;
     box-shadow: 0 10px 28px rgba(15,23,42,.08);
   }
-  .inline-cart.show { display: block; }
-  .cart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .cart-head h3 { margin: 0; font-size: 18px; }
-  .cart-sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 10px; }
+  .panel-box.show { display: block; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .panel-head h3 { margin: 0; font-size: 17px; }
+  .panel-sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 10px; }
   .cart-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
   .cart-total { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; font-size: 16px; font-weight: 800; }
-  .field { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-bottom: 8px; background: var(--surface); color: var(--ink); }
+  .field-label { display: block; font-size: 12px; font-weight: 700; margin: 6px 0 4px; color: var(--ink); }
+  .field { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-bottom: 4px; background: var(--surface); color: var(--ink); }
   .btn-primary {
     border: none; background: var(--accent); color: var(--accent-ink);
     border-radius: 12px; padding: 11px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer;
@@ -435,9 +640,31 @@ if (str_starts_with($waDigits, '0')) {
     border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
     border-radius: 10px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
+  .status-pill {
+    display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: #DBEAFE; color: var(--accent-dark); margin: 4px 0 8px;
+  }
+  .status-pill.ok { background: #DCFCE7; color: var(--success); }
+  .status-pill.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .status-pill.err { background: #FEE2E2; color: var(--danger); }
+  .steps { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 12px; }
+  .step-row { display: flex; align-items: flex-start; gap: 9px; font-size: 12.5px; color: var(--muted); }
+  .step-dot {
+    width: 20px; height: 20px; border-radius: 50%; flex: 0 0 20px; border: 2px solid var(--border);
+    display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 800; background: var(--surface);
+  }
+  .step-row.done { color: var(--ink); }
+  .step-row.done .step-dot { background: var(--success); border-color: var(--success); color: #fff; }
+  .step-row.active { color: var(--ink); font-weight: 700; }
+  .step-row.active .step-dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pay-panel {
+    background: var(--surface-alt); border: 1px solid var(--border); border-radius: 14px;
+    padding: 12px; margin: 10px 0; text-align: center;
+  }
+  .qris-img { max-width: 220px; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); background: #fff; padding: 6px; margin: 8px auto; display: block; }
   .toolbar {
     position: sticky; top: 0; z-index: 20; background: var(--bg);
-    padding: 12px 20px 10px; border-bottom: 1px solid var(--border);
+    padding: 12px 16px 10px; border-bottom: 1px solid var(--border);
   }
   .search-input {
     width: 100%; border: 1px solid var(--border); border-radius: 12px;
@@ -450,28 +677,28 @@ if (str_starts_with($waDigits, '0')) {
     font-size: 12.5px; font-weight: 600; padding: 7px 14px; border-radius: 999px; cursor: pointer;
   }
   .cat-pill.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .count-line { padding: 14px 20px 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-  .grid { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 6px 20px 20px; }
+  .count-line { padding: 12px 16px 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 6px 16px 20px; }
   @media (min-width: 680px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (min-width: 1000px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .card {
     display: flex; gap: 12px; background: var(--surface); border: 1px solid var(--border);
-    border-radius: 16px; padding: 12px;
+    border-radius: 16px; padding: 12px; min-width: 0;
   }
   .card.sold { opacity: .6; }
   .thumb {
-    width: 82px; height: 82px; flex: 0 0 82px; border-radius: 12px; overflow: hidden;
+    width: 78px; height: 78px; flex: 0 0 78px; border-radius: 12px; overflow: hidden;
     background: #DBEAFE; color: var(--accent-dark); border: 1px solid var(--border);
     display: flex; align-items: center; justify-content: center; text-align: center;
-    padding: 6px; font-weight: 800; font-size: 20px; line-height: 1.15; word-break: break-word;
+    padding: 6px; font-weight: 800; font-size: 19px; line-height: 1.15; word-break: break-word;
   }
   .thumb.text-name { font-size: 11px; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; }
   .body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; }
-  .name { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+  .name { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--ink); line-height: 1.25; word-break: break-word; }
   .price { font-size: 14.5px; font-weight: 800; color: var(--accent); }
   .unit { font-size: 11.5px; color: var(--muted); }
-  .footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .add-btn {
     border: none; background: var(--accent); color: var(--accent-ink);
     border-radius: 10px; padding: 8px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer;
@@ -482,7 +709,14 @@ if (str_starts_with($waDigits, '0')) {
   .msg { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 10px; }
   .msg.ok { background: #DCFCE7; color: var(--success); border: 1px solid #86EFAC; }
   .msg.err { background: #FEE2E2; color: var(--danger); border: 1px solid #FCA5A5; }
-  .empty { text-align: center; padding: 40px 20px; color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 16px; margin: 10px 20px; }
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 16px; margin: 10px 16px; }
+  @media (max-width: 480px) {
+    .hero { padding: 16px 12px 14px; }
+    .toolbar { padding: 10px 12px 8px; }
+    .grid { padding: 6px 12px 18px; }
+    .panel-box { margin: 12px 12px 0; padding: 14px; }
+    .thumb { width: 66px; height: 66px; flex: 0 0 66px; }
+  }
 </style>
 </head>
 <body>
@@ -492,7 +726,7 @@ if (str_starts_with($waDigits, '0')) {
       <?php if ($logoUrl !== ''): ?>
         <img class="store-logo" src="<?= ku_e($logoUrl) ?>" alt="Logo <?= ku_e($storeName) ?>" />
       <?php endif; ?>
-      <div>
+      <div style="min-width:0;">
         <div class="eyebrow">Menu Digital • Kasir KU</div>
         <h1><?= ku_e($storeName) ?></h1>
       </div>
@@ -511,15 +745,34 @@ if (str_starts_with($waDigits, '0')) {
         <span>Keranjang</span>
         <span id="headerCartBadge" class="cart-badge">0</span>
       </button>
+      <button id="headerStatusBtn" class="header-cart-btn" type="button" style="display:none;">
+        <span>Status Pesanan</span>
+      </button>
     </div>
   </header>
 
-  <section id="inlineCartPanel" class="inline-cart" aria-live="polite">
-    <div class="cart-head">
+  <section id="orderStatusPanel" class="panel-box" aria-live="polite">
+    <div class="panel-head">
+      <h3>Status Pesanan Anda</h3>
+      <div style="display:flex;gap:6px;">
+        <button id="refreshStatusBtn" class="btn-outline" type="button">Refresh</button>
+        <button id="newOrderBtn" class="btn-outline" type="button">Pesan Baru</button>
+      </div>
+    </div>
+    <div id="statusMeta" class="panel-sub"></div>
+    <div id="statusPillWrap"></div>
+    <div id="statusSteps" class="steps"></div>
+    <div id="statusPaymentArea"></div>
+    <div id="statusItemsList" style="border-top:1px solid var(--border);margin-top:10px;padding-top:8px;"></div>
+    <div id="statusMsg"></div>
+  </section>
+
+  <section id="inlineCartPanel" class="panel-box" aria-live="polite">
+    <div class="panel-head">
       <h3>Keranjang &amp; Rincian Pesanan</h3>
       <button id="closeCartBtn" class="btn-outline" type="button">Tutup</button>
     </div>
-    <div id="cartModeLabel" class="cart-sub"></div>
+    <div id="cartModeLabel" class="panel-sub"></div>
     <div id="cartItemsList"></div>
     <div class="cart-total">
       <span>Estimasi Total</span>
@@ -527,22 +780,26 @@ if (str_starts_with($waDigits, '0')) {
     </div>
 
     <?php if ($selfOrderReady): ?>
-      <div style="border-top:1px solid var(--border);padding-top:12px;">
-        <input id="custName" class="field" type="text" placeholder="Nama Pemesan (wajib)" maxlength="120" />
-        <input id="custWa" class="field" type="tel" placeholder="No. WhatsApp (opsional, mis. 0812...)" maxlength="20" />
-        <input id="custNote" class="field" type="text" placeholder="Catatan pesanan (opsional)" maxlength="300" />
+      <div style="border-top:1px solid var(--border);padding-top:10px;">
+        <label class="field-label" for="custName">Nama Pemesan (wajib)</label>
+        <input id="custName" class="field" type="text" placeholder="Masukkan nama lengkap" maxlength="120" required />
+        <label class="field-label" for="custWa">No. WhatsApp Aktif (wajib)</label>
+        <input id="custWa" class="field" type="tel" placeholder="Contoh: 081234567890" maxlength="20" required />
+        <label class="field-label" for="custNote">Catatan Pesanan (opsional)</label>
+        <input id="custNote" class="field" type="text" placeholder="Level pedas, tanpa es, dll." maxlength="300" />
+        <label class="field-label" for="payMethod">Metode Pembayaran</label>
         <select id="payMethod" class="field" aria-label="Metode Pembayaran"></select>
-        <div id="payInfo" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+        <div id="payInfo" style="font-size:12px;color:var(--muted);margin:4px 0 10px;"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="clearCartBtn" class="btn-outline" type="button">Kosongkan</button>
-          <button id="submitOrderBtn" class="btn-primary" style="flex:1;" type="button">Kirim Pesanan</button>
+          <button id="submitOrderBtn" class="btn-primary" style="flex:1 1 180px;" type="button">Kirim Pesanan</button>
         </div>
       </div>
     <?php else: ?>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="clearCartBtn" class="btn-outline" type="button">Kosongkan</button>
         <?php if ($waDigits !== ''): ?>
-          <button id="orderWaBtn" class="btn-primary" style="flex:1;" type="button">Kirim via WhatsApp</button>
+          <button id="orderWaBtn" class="btn-primary" style="flex:1 1 180px;" type="button">Kirim via WhatsApp</button>
         <?php endif; ?>
       </div>
     <?php endif; ?>
@@ -573,6 +830,8 @@ if (str_starts_with($waDigits, '0')) {
   var serviceMode = CFG.initialMode || "DINE_IN";
   var cart = {};
   var cartOpen = false;
+  var ticketKey = "kasirku_ticket_" + (CFG.outlet || "default");
+  var pollTimer = null;
 
   function rupiah(n){
     var num = Math.max(0, Math.round(Number(n) || 0));
@@ -584,9 +843,32 @@ if (str_starts_with($waDigits, '0')) {
     if (typeof text === "string") node.textContent = text;
     return node;
   }
-  function modeLabel(){
-    if (serviceMode === "DINE_IN") return CFG.tableCode ? ("Makan di Tempat (Meja " + CFG.tableCode + ")") : "Makan di Tempat";
+  function modeLabel(m){
+    var mode = m || serviceMode;
+    if (mode === "DINE_IN") return CFG.tableCode ? ("Makan di Tempat (Meja " + CFG.tableCode + ")") : "Makan di Tempat";
     return "Take Away";
+  }
+  function readyText(mode){
+    return mode === "DINE_IN" ? "Pesanan Siap" : "Pesanan Siap Diambil";
+  }
+  function loadTicket(){
+    try {
+      var raw = localStorage.getItem(ticketKey);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return (parsed && parsed.order_id && parsed.tracking_token) ? parsed : null;
+    } catch (e) { return null; }
+  }
+  function saveTicket(orderId, token){
+    try {
+      localStorage.setItem(ticketKey, JSON.stringify({ order_id: orderId, tracking_token: token }));
+    } catch (e) {}
+  }
+  function clearTicket(){
+    try { localStorage.removeItem(ticketKey); } catch (e) {}
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    document.getElementById("headerStatusBtn").style.display = "none";
+    document.getElementById("orderStatusPanel").classList.remove("show");
   }
 
   function renderCats(){
@@ -707,13 +989,194 @@ if (str_starts_with($waDigits, '0')) {
       list.appendChild(row);
     });
     if (!totalItems){
-      list.appendChild(el("div", "cart-sub", "Keranjang masih kosong. Klik '+ Tambah' pada menu di bawah."));
+      list.appendChild(el("div", "panel-sub", "Keranjang masih kosong. Klik '+ Tambah' pada menu di bawah."));
     }
     document.getElementById("headerCartBadge").textContent = String(totalItems);
     document.getElementById("headerCartBtn").classList.toggle("has-items", totalItems > 0);
     document.getElementById("cartModeLabel").textContent = "Layanan: " + modeLabel() + " • " + totalItems + " item";
     document.getElementById("cartTotalVal").textContent = rupiah(totalPrice);
     document.getElementById("inlineCartPanel").classList.toggle("show", cartOpen);
+  }
+
+  function statusHuman(order){
+    var st = order.order_status || "";
+    var isNonCash = (order.payment_method || "TUNAI").toUpperCase() !== "TUNAI";
+    if (st === "MENUNGGU_VALIDASI") return { text: "Menunggu Diterima Penjual", cls: "warn" };
+    if (st === "MENUNGGU_UPLOAD_BUKTI") return { text: "Diterima Penjual • Silakan Bayar & Upload Bukti", cls: "warn" };
+    if (st === "MENUNGGU_VALIDASI_BAYAR") return { text: "Bukti Terkirim • Menunggu Verifikasi", cls: "" };
+    if (st === "DIPROSES") return { text: "Pesanan Sedang Diproses", cls: "" };
+    if (st === "SIAP_DIAMBIL") return { text: readyText(order.service_mode), cls: "ok" };
+    if (st === "SELESAI") return { text: "Pesanan Selesai", cls: "ok" };
+    if (st === "DITOLAK") return { text: "Pesanan Ditolak", cls: "err" };
+    if (st === "DIBATALKAN") return { text: "Pesanan Dibatalkan", cls: "err" };
+    return { text: isNonCash ? "Diproses" : st, cls: "" };
+  }
+
+  function renderOrderStatus(data){
+    var order = data.order;
+    var items = data.items || [];
+    var pm = data.payment_config || null;
+    if (!order) return;
+
+    document.getElementById("headerStatusBtn").style.display = "inline-flex";
+    document.getElementById("orderStatusPanel").classList.add("show");
+
+    var mText = order.service_mode === "DINE_IN"
+      ? (order.table_code ? ("Makan di Tempat (Meja " + order.table_code + ")") : "Makan di Tempat")
+      : "Take Away";
+    document.getElementById("statusMeta").textContent =
+      "Antrean " + (order.queue_code || "-") + " • " + (order.customer_name || "-") + " • " + mText + " • " + (order.payment_method || "TUNAI") + " • " + rupiah(order.grand_total);
+
+    var pillWrap = document.getElementById("statusPillWrap");
+    pillWrap.innerHTML = "";
+    var h = statusHuman(order);
+    pillWrap.appendChild(el("span", "status-pill " + h.cls, h.text));
+    if (order.rejection_reason) {
+      pillWrap.appendChild(el("div", "msg err", "Alasan: " + order.rejection_reason));
+    }
+
+    var isCash = (order.payment_method || "TUNAI").toUpperCase() === "TUNAI";
+    var steps = isCash
+      ? [
+          { k: "MENUNGGU_VALIDASI", label: "Pesanan dikirim ke penjual" },
+          { k: "DIPROSES", label: "Diterima & sedang diproses" },
+          { k: "SIAP_DIAMBIL", label: readyText(order.service_mode) },
+          { k: "SELESAI", label: "Selesai" }
+        ]
+      : [
+          { k: "MENUNGGU_VALIDASI", label: "Pesanan dikirim ke penjual" },
+          { k: "MENUNGGU_UPLOAD_BUKTI", label: "Diterima penjual • Bayar & upload bukti" },
+          { k: "MENUNGGU_VALIDASI_BAYAR", label: "Bukti terkirim • Menunggu validasi" },
+          { k: "DIPROSES", label: "Pembayaran valid • Sedang diproses" },
+          { k: "SIAP_DIAMBIL", label: readyText(order.service_mode) },
+          { k: "SELESAI", label: "Selesai" }
+        ];
+    var activeIdx = steps.findIndex(function(s){ return s.k === order.order_status; });
+    var stepsEl = document.getElementById("statusSteps");
+    stepsEl.innerHTML = "";
+    steps.forEach(function(st, i){
+      var cls = "step-row" + (activeIdx > i || order.order_status === "SELESAI" ? " done" : (activeIdx === i ? " active" : ""));
+      var row = el("div", cls);
+      row.appendChild(el("span", "step-dot", (activeIdx > i || order.order_status === "SELESAI") ? "✓" : String(i + 1)));
+      row.appendChild(el("span", "", st.label));
+      stepsEl.appendChild(row);
+    });
+
+    var payArea = document.getElementById("statusPaymentArea");
+    payArea.innerHTML = "";
+    if (!isCash && order.order_status === "MENUNGGU_UPLOAD_BUKTI") {
+      var box = el("div", "pay-panel");
+      box.appendChild(el("div", "", "Silakan selesaikan pembayaran sebesar " + rupiah(order.grand_total)));
+      box.firstChild.style.fontWeight = "800";
+      if (pm && pm.qris_image_url && pm.qris_image_url.indexOf("https://") === 0) {
+        var qi = document.createElement("img");
+        qi.className = "qris-img";
+        qi.src = pm.qris_image_url;
+        qi.alt = "QRIS Toko";
+        box.appendChild(qi);
+      } else if (pm && (pm.bank_name || pm.account_number)) {
+        var accParts = [];
+        if (pm.bank_name) accParts.push(pm.bank_name);
+        if (pm.account_number) accParts.push(pm.account_number);
+        if (pm.account_holder) accParts.push("a.n. " + pm.account_holder);
+        box.appendChild(el("div", "msg ok", accParts.join(" • ")));
+      } else {
+        box.appendChild(el("div", "panel-sub", "Hubungi kasir toko atau gunakan QRIS fisik di meja kasir, lalu unggah bukti transfer di bawah."));
+      }
+      if (pm && pm.instructions) {
+        box.appendChild(el("div", "panel-sub", pm.instructions));
+      }
+
+      var fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.accept = "image/jpeg,image/png,image/webp";
+      fileInput.className = "field";
+      fileInput.style.marginTop = "8px";
+      box.appendChild(fileInput);
+
+      var upBtn = el("button", "btn-primary", "Upload Bukti Pembayaran");
+      upBtn.type = "button";
+      upBtn.style.width = "100%";
+      upBtn.addEventListener("click", function(){
+        var statusMsg = document.getElementById("statusMsg");
+        statusMsg.innerHTML = "";
+        if (!fileInput.files || !fileInput.files[0]) {
+          statusMsg.appendChild(el("div", "msg err", "Pilih foto bukti pembayaran terlebih dahulu."));
+          return;
+        }
+        var t = loadTicket();
+        if (!t) return;
+        var fd = new FormData();
+        fd.append("order_id", t.order_id);
+        fd.append("tracking_token", t.tracking_token);
+        fd.append("proof", fileInput.files[0]);
+        upBtn.disabled = true;
+        upBtn.textContent = "Mengunggah...";
+        fetch("order.php?action=upload_proof", { method: "POST", body: fd })
+          .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, data: j }; }); })
+          .then(function(res){
+            if (!res.ok || res.data.ok === false) {
+              statusMsg.appendChild(el("div", "msg err", (res.data && res.data.message) ? res.data.message : "Gagal upload bukti."));
+            } else {
+              statusMsg.appendChild(el("div", "msg ok", "Bukti pembayaran berhasil dikirim. Menunggu validasi penjual."));
+              fetchOrderStatus(false);
+            }
+          })
+          .catch(function(){
+            statusMsg.appendChild(el("div", "msg err", "Koneksi bermasalah saat mengunggah bukti."));
+          })
+          .finally(function(){
+            upBtn.disabled = false;
+            upBtn.textContent = "Upload Bukti Pembayaran";
+          });
+      });
+      box.appendChild(upBtn);
+      payArea.appendChild(box);
+    }
+
+    var itemsEl = document.getElementById("statusItemsList");
+    itemsEl.innerHTML = "";
+    if (items.length) {
+      var title = el("div", "", "Rincian Menu Dipesan");
+      title.style.fontWeight = "700";
+      title.style.fontSize = "13px";
+      title.style.marginBottom = "4px";
+      itemsEl.appendChild(title);
+      items.forEach(function(it){
+        var line = el("div", "panel-sub", it.qty + "× " + it.item_name + (it.variant_label ? (" (" + it.variant_label + ")") : "") + " — " + rupiah(it.line_total));
+        line.style.margin = "2px 0";
+        itemsEl.appendChild(line);
+      });
+    }
+
+    if (order.order_status === "SELESAI" || order.order_status === "DITOLAK" || order.order_status === "DIBATALKAN") {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+  }
+
+  function fetchOrderStatus(showErr){
+    var t = loadTicket();
+    if (!t) return;
+    var url = "order.php?action=order_status&order_id=" + encodeURIComponent(t.order_id) + "&token=" + encodeURIComponent(t.tracking_token);
+    fetch(url)
+      .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, data: j }; }); })
+      .then(function(res){
+        if (!res.ok || res.data.ok === false) {
+          if (showErr) {
+            document.getElementById("statusMsg").innerHTML = "";
+            document.getElementById("statusMsg").appendChild(el("div", "msg err", "Status pesanan tidak ditemukan."));
+          }
+          return;
+        }
+        renderOrderStatus(res.data);
+      })
+      .catch(function(){});
+  }
+
+  function startPolling(){
+    if (pollTimer) clearInterval(pollTimer);
+    fetchOrderStatus(false);
+    pollTimer = setInterval(function(){ fetchOrderStatus(false); }, 10000);
   }
 
   var paySel = document.getElementById("payMethod");
@@ -724,7 +1187,7 @@ if (str_starts_with($waDigits, '0')) {
       opt.textContent = pm.label;
       paySel.appendChild(opt);
     });
-    paySel.addEventListener("change", function(){
+    function updatePayInfo(){
       var pm = PAYMENTS[Number(paySel.value) || 0];
       var info = document.getElementById("payInfo");
       if (!pm || pm.method_type === "TUNAI"){ info.textContent = "Bayar langsung saat pesanan diterima / di kasir."; return; }
@@ -734,7 +1197,9 @@ if (str_starts_with($waDigits, '0')) {
       if (pm.account_holder) parts.push("a.n. " + pm.account_holder);
       if (pm.instructions) parts.push(pm.instructions);
       info.textContent = parts.join(" • ");
-    });
+    }
+    paySel.addEventListener("change", updatePayInfo);
+    updatePayInfo();
   }
 
   document.getElementById("searchInput").addEventListener("input", function(e){ searchQuery = e.target.value || ""; renderGrid(); });
@@ -750,6 +1215,13 @@ if (str_starts_with($waDigits, '0')) {
     cartOpen = !cartOpen; renderCart();
     if (cartOpen){ document.getElementById("inlineCartPanel").scrollIntoView({behavior:"smooth", block:"start"}); }
   });
+  document.getElementById("headerStatusBtn").addEventListener("click", function(){
+    document.getElementById("orderStatusPanel").classList.add("show");
+    document.getElementById("orderStatusPanel").scrollIntoView({behavior:"smooth", block:"start"});
+    fetchOrderStatus(true);
+  });
+  document.getElementById("refreshStatusBtn").addEventListener("click", function(){ fetchOrderStatus(true); });
+  document.getElementById("newOrderBtn").addEventListener("click", function(){ clearTicket(); });
   document.getElementById("closeCartBtn").addEventListener("click", function(){ cartOpen = false; renderCart(); });
   document.getElementById("clearCartBtn").addEventListener("click", function(){ cart = {}; renderGrid(); renderCart(); });
 
@@ -785,11 +1257,16 @@ if (str_starts_with($waDigits, '0')) {
         return;
       }
       var name = (document.getElementById("custName").value || "").trim();
+      var wa = (document.getElementById("custWa").value || "").trim();
       if (!name){
         msg.appendChild(el("div", "msg err", "Nama pemesan wajib diisi."));
         return;
       }
-      var pm = PAYMENTS[Number(paySel.value) || 0] || { method_type: "TUNAI", id: "" };
+      if (!wa || wa.replace(/\D/g, "").length < 9){
+        msg.appendChild(el("div", "msg err", "Nomor WhatsApp aktif wajib diisi."));
+        return;
+      }
+      var pm = PAYMENTS[Number(paySel.value) || 0] || { method_type: "QRIS", id: "" };
       submitBtn.disabled = true;
       submitBtn.textContent = "Mengirim...";
       fetch("order.php?action=create_order", {
@@ -802,9 +1279,9 @@ if (str_starts_with($waDigits, '0')) {
           v: CFG.v || 0,
           sig: CFG.sig || "",
           customer_name: name,
-          customer_whatsapp: (document.getElementById("custWa").value || "").trim(),
+          customer_whatsapp: wa,
           customer_note: (document.getElementById("custNote").value || "").trim(),
-          payment_method: pm.method_type || "TUNAI",
+          payment_method: pm.method_type || "QRIS",
           payment_method_id: pm.id || "",
           items: items
         })
@@ -813,8 +1290,14 @@ if (str_starts_with($waDigits, '0')) {
         if (!res.ok || res.data.ok === false){
           msg.appendChild(el("div", "msg err", (res.data && res.data.message) ? res.data.message : "Gagal mengirim pesanan."));
         } else {
-          var qno = (res.data.order && res.data.order.queue_label) ? res.data.order.queue_label : (res.data.queue_label || "");
+          var qno = res.data.queue_code || "";
           msg.appendChild(el("div", "msg ok", "Pesanan berhasil dikirim!" + (qno ? (" Nomor Antrean: " + qno) : "")));
+          if (res.data.order_id && res.data.tracking_token) {
+            saveTicket(res.data.order_id, res.data.tracking_token);
+            cartOpen = false;
+            startPolling();
+            document.getElementById("orderStatusPanel").scrollIntoView({behavior:"smooth", block:"start"});
+          }
           cart = {};
           renderGrid(); renderCart();
         }
@@ -830,6 +1313,9 @@ if (str_starts_with($waDigits, '0')) {
   renderCats();
   renderGrid();
   renderCart();
+  if (loadTicket()) {
+    startPolling();
+  }
 })();
 </script>
 </body>

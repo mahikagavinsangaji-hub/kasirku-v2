@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -67,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.model.ScannerBeepTone
 import com.example.domain.model.ScannerMode
 import com.example.domain.model.ScannerSettings
 import com.example.ui.components.CameraBarcodeScannerDialog
@@ -344,6 +347,8 @@ internal fun ScannerConfigAndTesterView(viewModel: KasirViewModel) {
 
     var mode by remember { mutableStateOf(savedSettings.mode) }
     var beepSound by remember { mutableStateOf(savedSettings.beepSound) }
+    var beepVolume by remember { mutableStateOf(savedSettings.beepVolume.toFloat()) }
+    var beepTone by remember { mutableStateOf(savedSettings.beepTone) }
     var vibrateFeedback by remember { mutableStateOf(savedSettings.vibrateFeedback) }
     var continuousScan by remember { mutableStateOf(savedSettings.continuousScan) }
     var autoSubmitHid by remember { mutableStateOf(savedSettings.autoSubmitHid) }
@@ -355,6 +360,8 @@ internal fun ScannerConfigAndTesterView(viewModel: KasirViewModel) {
     LaunchedEffect(savedSettings) {
         mode = savedSettings.mode
         beepSound = savedSettings.beepSound
+        beepVolume = savedSettings.beepVolume.toFloat()
+        beepTone = savedSettings.beepTone
         vibrateFeedback = savedSettings.vibrateFeedback
         continuousScan = savedSettings.continuousScan
         autoSubmitHid = savedSettings.autoSubmitHid
@@ -365,7 +372,9 @@ internal fun ScannerConfigAndTesterView(viewModel: KasirViewModel) {
         beepSound = beepSound,
         vibrateFeedback = vibrateFeedback,
         continuousScan = continuousScan,
-        autoSubmitHid = autoSubmitHid
+        autoSubmitHid = autoSubmitHid,
+        beepVolume = beepVolume.toInt().coerceIn(0, 100),
+        beepTone = beepTone
     )
 
     val matchedProduct = remember(lastTestCode, products) {
@@ -422,7 +431,57 @@ internal fun ScannerConfigAndTesterView(viewModel: KasirViewModel) {
                     }
                 }
                 HorizontalDivider(color = SlateBorder)
-                ScannerSwitchRow("Suara Beep Saat Terbaca", beepSound) { beepSound = it }
+                ScannerSwitchRow("Suara Beep Keras Saat Terbaca", beepSound) { beepSound = it }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Volume Bunyi Scan", style = MaterialTheme.typography.labelLarge, color = SlateTextSecondary)
+                    Text("${beepVolume.toInt()}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                }
+                Slider(
+                    value = beepVolume,
+                    onValueChange = { beepVolume = it },
+                    valueRange = 0f..100f,
+                    enabled = beepSound,
+                    modifier = Modifier.fillMaxWidth().testTag("scanner_hub_volume_slider")
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ScannerBeepTone.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { tone ->
+                                FilterChip(
+                                    selected = beepTone == tone,
+                                    enabled = beepSound,
+                                    onClick = {
+                                        beepTone = tone
+                                        playBarcodeFeedback(context, draftSettings.copy(beepTone = tone))
+                                    },
+                                    label = { Text(tone.label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PrimaryBlueContainer,
+                                        selectedLabelColor = PrimaryBlue
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { playBarcodeFeedback(context, draftSettings.copy(beepSound = true)) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("scanner_hub_test_sound_button"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tes Bunyi Scan (${beepVolume.toInt()}%)", fontWeight = FontWeight.SemiBold)
+                }
                 ScannerSwitchRow("Getaran Haptik Saat Terbaca", vibrateFeedback) { vibrateFeedback = it }
                 ScannerSwitchRow("Mode Scan Beruntun (Kamera)", continuousScan) { continuousScan = it }
                 ScannerSwitchRow("Auto-Submit Enter / Tab (Scanner USB/Bluetooth HID)", autoSubmitHid) { autoSubmitHid = it }

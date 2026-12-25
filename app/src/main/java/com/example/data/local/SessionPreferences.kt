@@ -74,6 +74,8 @@ class SessionPreferences(private val context: Context) {
         val SCANNER_VIBRATE = booleanPreferencesKey("scanner_vibrate")
         val SCANNER_CONTINUOUS = booleanPreferencesKey("scanner_continuous")
         val SCANNER_AUTO_HID = booleanPreferencesKey("scanner_auto_hid")
+        val SCANNER_BEEP_VOLUME = intPreferencesKey("scanner_beep_volume")
+        val SCANNER_BEEP_TONE = stringPreferencesKey("scanner_beep_tone")
         val PENDING_DELETED_VOUCHERS = stringSetPreferencesKey("pending_deleted_vouchers")
         val PENDING_DELETED_RETURNS = stringSetPreferencesKey("pending_deleted_returns")
         val LOYALTY_ENABLED = booleanPreferencesKey("loyalty_enabled")
@@ -239,12 +241,17 @@ class SessionPreferences(private val context: Context) {
     val scannerSettingsFlow: Flow<ScannerSettings> = context.kasirDataStore.data.map { prefs ->
         val rawMode = prefs[Keys.SCANNER_MODE].orEmpty()
         val parsedMode = ScannerMode.entries.firstOrNull { it.name == rawMode } ?: ScannerMode.ALL
+        val rawTone = prefs[Keys.SCANNER_BEEP_TONE].orEmpty()
+        val parsedTone = com.example.domain.model.ScannerBeepTone.entries
+            .firstOrNull { it.name == rawTone } ?: com.example.domain.model.ScannerBeepTone.BEEP_LOUD
         ScannerSettings(
             mode = parsedMode,
             beepSound = prefs[Keys.SCANNER_BEEP] ?: true,
             vibrateFeedback = prefs[Keys.SCANNER_VIBRATE] ?: true,
             continuousScan = prefs[Keys.SCANNER_CONTINUOUS] ?: false,
-            autoSubmitHid = prefs[Keys.SCANNER_AUTO_HID] ?: true
+            autoSubmitHid = prefs[Keys.SCANNER_AUTO_HID] ?: true,
+            beepVolume = (prefs[Keys.SCANNER_BEEP_VOLUME] ?: 100).coerceIn(0, 100),
+            beepTone = parsedTone
         )
     }.distinctUntilChanged()
 
@@ -852,6 +859,8 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.SCANNER_VIBRATE] = settings.vibrateFeedback
             prefs[Keys.SCANNER_CONTINUOUS] = settings.continuousScan
             prefs[Keys.SCANNER_AUTO_HID] = settings.autoSubmitHid
+            prefs[Keys.SCANNER_BEEP_VOLUME] = settings.beepVolume.coerceIn(0, 100)
+            prefs[Keys.SCANNER_BEEP_TONE] = settings.beepTone.name
         }
     }
 

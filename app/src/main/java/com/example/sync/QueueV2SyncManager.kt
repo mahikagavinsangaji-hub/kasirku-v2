@@ -205,6 +205,7 @@ object QueueV2SyncManager {
                 clientKey = prefs.getApiClientKey()
             )
             KasirDatabase.getInstance(appContext).queueV2Dao().upsertQueueOrders(orders)
+            OrderNotificationHelper.refreshUnreadFromDb(appContext)
             _v2Available.value = true
             _lastSyncMessage.value = "Sinkron (${orders.size} tiket hari ini)"
             Result.success(orders)

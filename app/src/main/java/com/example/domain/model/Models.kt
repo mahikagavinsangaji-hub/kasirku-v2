@@ -824,12 +824,21 @@ enum class ScannerMode(val label: String) {
     HID_ONLY("Scanner USB / Bluetooth Saja")
 }
 
+enum class ScannerBeepTone(val label: String) {
+    BEEP_LOUD("Beep Tajam"),
+    DOUBLE_BEEP("Beep Ganda"),
+    HIGH_PING("Ping Tinggi"),
+    CHIME_CASHIER("Nada Kasir")
+}
+
 data class ScannerSettings(
     val mode: ScannerMode = ScannerMode.ALL,
     val beepSound: Boolean = true,
     val vibrateFeedback: Boolean = true,
     val continuousScan: Boolean = false,
-    val autoSubmitHid: Boolean = true
+    val autoSubmitHid: Boolean = true,
+    val beepVolume: Int = 100,
+    val beepTone: ScannerBeepTone = ScannerBeepTone.BEEP_LOUD
 )
 
 enum class KeepScreenOnMode(
