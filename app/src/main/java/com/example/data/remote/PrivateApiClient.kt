@@ -1255,16 +1255,18 @@ object PrivateApiClient {
         authToken: String,
         clientKey: String,
         fileName: String,
-        jpegBytes: ByteArray
+        jpegBytes: ByteArray,
+        mimeType: String = "image/jpeg"
     ): String {
         val cleanUrl = normalizeBaseUrl(baseUrl)
+        val mediaType = runCatching { mimeType.toMediaType() }.getOrDefault(jpegMediaType)
         val multipartBody = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("folder", STORAGE_BUCKET_IMAGES)
             .addFormDataPart(
                 "file",
                 fileName,
-                jpegBytes.toRequestBody(jpegMediaType)
+                jpegBytes.toRequestBody(mediaType)
             )
             .build()
         val req = buildRequestBuilder(

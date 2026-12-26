@@ -159,7 +159,11 @@ object PdfExporter {
         context: Context,
         document: EkonomProDocument,
         filePrefix: String = "Laporan_EkonomPro",
-        accountingSummary: FinancialSummary? = null
+        accountingSummary: FinancialSummary? = null,
+        storeAddress: String = "",
+        storePhone: String = "",
+        preparedBy: String = "",
+        ownerName: String = ""
     ): File {
         val doc = PdfDocument()
         try {
@@ -264,13 +268,29 @@ object PdfExporter {
                 }
             }
 
-            // 1. Report Banner Header
+            // 1. Report Banner Header (Formal Letterhead)
+            val brandBandPaint = Paint().apply { color = Color.parseColor("#1D4ED8") }
+            val brandBandH = 4f
+            canvas.drawRect(LANDSCAPE_MARGIN, y, contentRight, y + brandBandH, brandBandPaint)
+            y += brandBandH + 6f
+
+            val printedAt = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale("id", "ID"))
+                .format(java.util.Date())
+            val rightStampPaint = Paint(subPaint).apply { textAlign = Paint.Align.RIGHT }
             canvas.drawText(document.namaUsaha.uppercase(), LANDSCAPE_MARGIN, y + 13f, titlePaint)
-            y += 18f
+            canvas.drawText("Dicetak: $printedAt", contentRight, y + 12f, rightStampPaint)
+            y += 17f
+            val contactLine = listOf(storeAddress.trim(), storePhone.trim().takeIf { it.isNotBlank() }?.let { "Telp/WA: $it" } ?: "")
+                .filter { it.isNotBlank() }
+                .joinToString("  •  ")
+            if (contactLine.isNotBlank()) {
+                canvas.drawText(contactLine.take(110), LANDSCAPE_MARGIN, y + 7f, subPaint)
+                y += 11f
+            }
             canvas.drawText(document.judulLaporan.uppercase(), LANDSCAPE_MARGIN, y + 9f, sectionPaint)
             y += 13f
-            canvas.drawText("Periode / Tanggal Cetak: ${document.periodeCetak}  |  Standar Tabel Ekonom Pro (IDR)", LANDSCAPE_MARGIN, y + 8f, subPaint)
-            y += 13f
+            canvas.drawText("Periode: ${document.periodeCetak}  |  Standar Laporan Formal A4 (IDR)", LANDSCAPE_MARGIN, y + 8f, subPaint)
+            y += 12f
             canvas.drawLine(LANDSCAPE_MARGIN, y, contentRight, y, ruleThick)
             canvas.drawLine(LANDSCAPE_MARGIN, y + 2.2f, contentRight, y + 2.2f, ruleThin)
             y += 10f
@@ -416,6 +436,39 @@ object PdfExporter {
             canvas.drawText(EkonomProReport.formatRp(document.totalBersihSaldo), colEnds[9] - 4f, y + 13f, cellRightBold)
             y += totH
 
+            // 4. Formal Signature Block (Disiapkan Oleh / Mengetahui Owner)
+            ensureSpace(78f)
+            y += 16f
+            val sigCenterLeft = LANDSCAPE_MARGIN + contentW * 0.22f
+            val sigCenterRight = LANDSCAPE_MARGIN + contentW * 0.78f
+            val sigTitlePaint = Paint(subPaint).apply {
+                textAlign = Paint.Align.CENTER
+                color = Color.parseColor("#334155")
+            }
+            val sigNamePaint = Paint(cellLeftBold).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = 8.4f
+            }
+            val dateLine = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale("id", "ID"))
+                .format(java.util.Date())
+            canvas.drawText("Disiapkan Oleh,", sigCenterLeft, y + 8f, sigTitlePaint)
+            canvas.drawText("Mengetahui ($dateLine),", sigCenterRight, y + 8f, sigTitlePaint)
+            val lineY = y + 48f
+            canvas.drawLine(sigCenterLeft - 78f, lineY, sigCenterLeft + 78f, lineY, ruleThin)
+            canvas.drawLine(sigCenterRight - 78f, lineY, sigCenterRight + 78f, lineY, ruleThin)
+            canvas.drawText(
+                preparedBy.trim().ifBlank { "Kasir / Admin Toko" },
+                sigCenterLeft,
+                lineY + 11f,
+                sigNamePaint
+            )
+            canvas.drawText(
+                ownerName.trim().ifBlank { "Pemilik / Owner" },
+                sigCenterRight,
+                lineY + 11f,
+                sigNamePaint
+            )
+
             drawFooter()
             doc.finishPage(page)
 
@@ -434,7 +487,11 @@ object PdfExporter {
         periodLabel: String,
         summary: FinancialSummary,
         transactions: List<TransactionRecord>,
-        cashFlows: List<CashFlowRecord>
+        cashFlows: List<CashFlowRecord>,
+        storeAddress: String = "",
+        storePhone: String = "",
+        preparedBy: String = "",
+        ownerName: String = ""
     ): File {
         val docModel = ReportExcelCodec.buildFinancialTotalDocument(
             transactions = transactions,
@@ -446,8 +503,12 @@ object PdfExporter {
         return exportEkonomProPdf(
             context = context,
             document = docModel,
-            filePrefix = "Laporan_Keuangan_EkonomPro_KasirKU",
-            accountingSummary = summary
+            filePrefix = "Laporan_Keuangan_Formal_KasirKU",
+            accountingSummary = summary,
+            storeAddress = storeAddress,
+            storePhone = storePhone,
+            preparedBy = preparedBy,
+            ownerName = ownerName
         )
     }
 
@@ -456,7 +517,11 @@ object PdfExporter {
         storeName: String,
         summary: com.example.domain.model.WarehouseSummary,
         products: List<Product>,
-        movements: List<StockMovement>
+        movements: List<StockMovement>,
+        storeAddress: String = "",
+        storePhone: String = "",
+        preparedBy: String = "",
+        ownerName: String = ""
     ): File {
         val docModel = ReportExcelCodec.buildWarehouseProductsDocument(
             products = products,
@@ -466,20 +531,32 @@ object PdfExporter {
         return exportEkonomProPdf(
             context = context,
             document = docModel,
-            filePrefix = "Laporan_Gudang_EkonomPro_KasirKU"
+            filePrefix = "Laporan_Gudang_Formal_KasirKU",
+            storeAddress = storeAddress,
+            storePhone = storePhone,
+            preparedBy = preparedBy,
+            ownerName = ownerName
         )
     }
 
     fun printEkonomProReport(
         context: Context,
         document: EkonomProDocument,
-        accountingSummary: FinancialSummary? = null
+        accountingSummary: FinancialSummary? = null,
+        storeAddress: String = "",
+        storePhone: String = "",
+        preparedBy: String = "",
+        ownerName: String = ""
     ): Result<Unit> = runCatching {
         val pdfFile = exportEkonomProPdf(
             context = context,
             document = document,
-            filePrefix = "Cetak_EkonomPro",
-            accountingSummary = accountingSummary
+            filePrefix = "Cetak_Laporan_Formal",
+            accountingSummary = accountingSummary,
+            storeAddress = storeAddress,
+            storePhone = storePhone,
+            preparedBy = preparedBy,
+            ownerName = ownerName
         )
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             ?: throw IllegalStateException("Layanan cetak sistem tidak tersedia di perangkat ini.")

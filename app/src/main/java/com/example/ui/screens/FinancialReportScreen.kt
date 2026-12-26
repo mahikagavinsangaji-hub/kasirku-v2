@@ -100,6 +100,12 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
     val cashFlows by viewModel.cashFlows.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
     val storeSettings by viewModel.storeSettings.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val users by viewModel.users.collectAsStateWithLifecycle()
+    val ownerAccountName = remember(currentUser, users) {
+        (currentUser?.takeIf { it.isOwner } ?: users.firstOrNull { it.isOwner })?.nama.orEmpty()
+    }
+    val preparedByName = currentUser?.nama.orEmpty()
 
     var filterType by remember { mutableStateOf(ReportFilterType.PER_BULAN) }
     var selectedYearMonth by remember { mutableStateOf(Formatters.currentMonthYear()) } // yyyy-MM
@@ -267,13 +273,17 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                                 periodLabel = periodLabel,
                                 summary = summary,
                                 transactions = filteredTransactions,
-                                cashFlows = filteredCashFlows
+                                cashFlows = filteredCashFlows,
+                                storeAddress = storeSettings.alamat,
+                                storePhone = storeSettings.noTelepon,
+                                preparedBy = preparedByName,
+                                ownerName = ownerAccountName
                             )
                             PdfExporter.shareOrOpenFile(
                                 context,
                                 pdf,
                                 "application/pdf",
-                                "Export Laporan Keuangan Ekonom Pro (PDF)"
+                                "Export Laporan Keuangan Formal (PDF)"
                             )
                         },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("report_export_pdf_button"),
@@ -282,7 +292,7 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("PDF Ekonom Pro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("PDF Formal", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     OutlinedButton(
@@ -290,7 +300,11 @@ fun FinancialReportScreen(viewModel: KasirViewModel) {
                             PdfExporter.printEkonomProReport(
                                 context = context,
                                 document = ekonomProDoc,
-                                accountingSummary = summary
+                                accountingSummary = summary,
+                                storeAddress = storeSettings.alamat,
+                                storePhone = storeSettings.noTelepon,
+                                preparedBy = preparedByName,
+                                ownerName = ownerAccountName
                             )
                         },
                         modifier = Modifier.weight(0.85f).height(48.dp).testTag("report_print_pdf_button"),

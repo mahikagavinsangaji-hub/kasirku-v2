@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.RoomService
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TableRestaurant
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
@@ -100,6 +101,7 @@ enum class TambahanSubPage(val title: String) {
     RETUR_PENJUALAN("Retur & Penyesuaian Nota"),
     LOYALTY_VOUCHER("Poin, Voucher & Member"),
     LAYANAN("Layanan"),
+    LAYAR_PELANGGAN("Layar Pelanggan"),
     LOG_AKTIVITAS("Log Aktivitas Karyawan"),
     QR_CODE("QR Code"),
     SCANNER("Scanner")
@@ -178,6 +180,12 @@ fun TambahanHubScreen(
                     title = "Layanan",
                     subtitle = "Atur biaya layanan (service fee) dan persentase pajak struk.",
                     icon = Icons.Default.RoomService
+                ),
+                TambahanMenuOption(
+                    subPage = TambahanSubPage.LAYAR_PELANGGAN,
+                    title = "Layar Pelanggan (Customer Display)",
+                    subtitle = "Mode tampilan khusus keranjang & QRIS live di layar ini atau tablet kedua via Wi-Fi.",
+                    icon = Icons.Default.Tv
                 ),
                 TambahanMenuOption(
                     subPage = TambahanSubPage.LOG_AKTIVITAS,
@@ -278,6 +286,11 @@ fun TambahanHubScreen(
                 }
             }
         }
+    } else if (currentSubPage == TambahanSubPage.LAYAR_PELANGGAN) {
+        CustomerDisplayScreen(
+            viewModel = viewModel,
+            onClose = { navigateTo(TambahanSubPage.MENU) }
+        )
     } else {
         Column(modifier = Modifier.fillMaxSize()) {
             Surface(color = PureWhite, shadowElevation = 1.dp) {
@@ -329,6 +342,7 @@ fun TambahanHubScreen(
                     TambahanSubPage.RETUR_PENJUALAN -> SalesReturnScreen(viewModel = viewModel)
                     TambahanSubPage.LOYALTY_VOUCHER -> LoyaltyManagementScreen(viewModel = viewModel)
                     TambahanSubPage.LAYANAN -> LayananScreen(viewModel = viewModel)
+                    TambahanSubPage.LAYAR_PELANGGAN -> Unit
                     TambahanSubPage.LOG_AKTIVITAS -> EmployeeActivityLogScreen(viewModel = viewModel)
                     TambahanSubPage.QR_CODE -> BarcodeGeneratorScreen(viewModel = viewModel)
                     TambahanSubPage.SCANNER -> ScannerConfigAndTesterView(viewModel = viewModel)

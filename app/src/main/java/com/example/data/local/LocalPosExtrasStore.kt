@@ -20,6 +20,7 @@ data class StorePaymentQrConfig(
     val showQrisOnCheckout: Boolean = false, // Default disembunyikan di Checkout Non-Tunai
     val qrisLabel: String = "QRIS Toko",
     val qrisImagePath: String = "",
+    val qrisImageUrl: String = "",
     val qrisFeeType: String = "NOMINAL", // NOMINAL | PERCENT
     val qrisFeeValue: Long = 0L,
     val qrisInstructions: String = "Scan QRIS di atas untuk pembayaran barang, jasa, atau reservasi toko.",
@@ -194,6 +195,7 @@ object LocalPosExtrasStore {
                 showQrisOnCheckout = o.optBoolean("show_qris_on_checkout", false),
                 qrisLabel = o.optString("qris_label", "QRIS Toko").ifBlank { "QRIS Toko" },
                 qrisImagePath = o.optString("qris_image_path", ""),
+                qrisImageUrl = o.optString("qris_image_url", ""),
                 qrisFeeType = o.optString("qris_fee_type", "NOMINAL").ifBlank { "NOMINAL" },
                 qrisFeeValue = o.optLong("qris_fee_value", 0L),
                 qrisInstructions = o.optString(
@@ -224,6 +226,7 @@ object LocalPosExtrasStore {
             put("show_qris_on_checkout", config.showQrisOnCheckout)
             put("qris_label", config.qrisLabel)
             put("qris_image_path", config.qrisImagePath)
+            put("qris_image_url", config.qrisImageUrl)
             put("qris_fee_type", config.qrisFeeType)
             put("qris_fee_value", config.qrisFeeValue)
             put("qris_instructions", config.qrisInstructions)

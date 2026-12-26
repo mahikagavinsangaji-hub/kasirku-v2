@@ -106,7 +106,7 @@
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="kasir_ku_new_orders_v1" />
+            android:value="kasir_ku_push_alert_v2" />
     </application>
 
 </manifest>

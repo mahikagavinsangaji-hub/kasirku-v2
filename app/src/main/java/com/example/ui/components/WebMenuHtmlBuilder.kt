@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.data.local.ProductVariantGroup
 import com.example.data.local.StorePaymentQrConfig
 import com.example.data.local.WebMenuConfig
 import com.example.data.local.WebMenuTheme
@@ -98,8 +99,11 @@ object WebMenuHtmlBuilder {
         products: List<Product>,
         isWidePreview: Boolean = false,
         paymentQrConfig: StorePaymentQrConfig = StorePaymentQrConfig(),
-        qrisPreviewDataUri: String = ""
+        qrisPreviewDataUri: String = "",
+        estimatedPrepMinutes: Int = 15,
+        variantsByProduct: Map<String, List<ProductVariantGroup>> = emptyMap()
     ): String {
+        val safePrepMinutes = estimatedPrepMinutes.coerceIn(5, 120)
         val theme = WebMenuTheme.fromId(webConfig.themeId)
         val p = paletteFor(theme)
         val storeName = escapeHtml(storeSettings.namaWarung.ifBlank { "Kasir KU" })
@@ -130,6 +134,28 @@ object WebMenuHtmlBuilder {
                 .joinToString("") { it.take(1).uppercase() }
                 .ifBlank { "M" }
 
+            val groupsJson = JSONArray()
+            variantsByProduct[prod.id].orEmpty().filter { it.options.isNotEmpty() }.forEach { grp ->
+                groupsJson.put(
+                    JSONObject().apply {
+                        put("name", grp.name)
+                        put("isRequired", grp.isRequired)
+                        put("allowMultiple", grp.allowMultiple)
+                        put("options", JSONArray().apply {
+                            grp.options.forEach { opt ->
+                                put(
+                                    JSONObject().apply {
+                                        put("id", opt.id)
+                                        put("label", opt.label)
+                                        put("extraPrice", opt.extraPrice.coerceAtLeast(0L))
+                                    }
+                                )
+                            }
+                        })
+                    }
+                )
+            }
+
             dataArray.put(
                 JSONObject().apply {
                     put("id", prod.id)
@@ -142,6 +168,7 @@ object WebMenuHtmlBuilder {
                     put("soldOut", ov.soldOut || (!prod.isUnlimitedStock && prod.stok <= 0))
                     put("img", if (prod.fotoUrl.trim().startsWith("https://", ignoreCase = true)) prod.fotoUrl.trim() else "")
                     put("initials", initials)
+                    put("variantGroups", groupsJson)
                 }
             )
         }
@@ -748,6 +775,29 @@ object WebMenuHtmlBuilder {
     color: var(--muted);
     padding: 12px 16px 28px;
   }
+  .amount-box { background: #fff; border: 1.5px solid var(--accent); border-radius: 12px; padding: 10px 12px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 5px; margin-bottom: 6px; }
+  .amount-label { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .amount-val { font-size: 20px; font-weight: 900; color: var(--ink); }
+  .copy-btn { border: 1px solid var(--accent); background: var(--surface-alt); color: var(--accent); border-radius: 8px; padding: 6px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+  .copy-btn.copied { border-color: #15803D; background: #DCFCE7; color: #15803D; }
+  .var-hint { display: inline-block; font-size: 10.5px; font-weight: 600; color: var(--accent); background: var(--surface-alt); border-radius: 6px; padding: 2px 6px; margin-top: 3px; }
+  .cart-note { font-size: 11px; color: var(--muted); font-style: italic; }
+  .modal-backdrop { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(15,23,42,.48); padding: 16px; align-items: center; justify-content: center; }
+  .modal-backdrop.show { display: flex; }
+  .modal-card { width: 100%; max-width: 400px; max-height: 86vh; overflow-y: auto; background: var(--surface); border-radius: 18px; padding: 16px; border: 1px solid var(--border); }
+  .modal-title { margin: 0 0 4px; font-size: 16px; font-weight: 800; color: var(--ink); }
+  .var-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .var-group-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .var-group-title { font-size: 12.5px; font-weight: 800; color: var(--ink); }
+  .var-group-badge { font-size: 10px; font-weight: 700; color: var(--muted); background: var(--surface-alt); border-radius: 999px; padding: 2px 7px; }
+  .var-group-badge.req { background: #FEE2E2; color: #B91C1C; }
+  .var-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1.5px solid var(--border); background: var(--surface); border-radius: 10px; padding: 9px 11px; cursor: pointer; width: 100%; text-align: left; }
+  .var-opt.selected { border-color: var(--accent); background: var(--surface-alt); }
+  .var-opt-left { display: flex; align-items: center; gap: 7px; }
+  .var-check { width: 15px; height: 15px; border: 2px solid var(--muted); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 900; color: #fff; }
+  .var-check.multi { border-radius: 4px; }
+  .var-opt.selected .var-check { background: var(--accent); border-color: var(--accent); }
+  .var-total-line { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-alt); font-size: 13px; font-weight: 800; margin-top: 8px; }
   @media (max-width: 400px) {
     .hero { padding: 16px 12px 14px; }
     .toolbar { padding: 8px 12px 6px; }
@@ -766,6 +816,7 @@ object WebMenuHtmlBuilder {
     <div class="meta-row">
       ${if (openHours.isNotBlank()) """<span class="meta-pill">$openHours</span>""" else ""}
       ${if (address.isNotBlank()) """<span class="meta-pill">$address</span>""" else ""}
+      <span class="meta-pill">Estimasi siap ~$safePrepMinutes mnt</span>
     </div>
     <div class="mode-row">
       ${if (modeButtonsHtml.isNotBlank()) """<div class="mode-switch">$modeButtonsHtml</div>""" else ""}
@@ -831,17 +882,137 @@ object WebMenuHtmlBuilder {
   </div>
 </div>
 
+<div id="prevVarModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h3 id="prevVarTitle" class="modal-title">Pilih Varian</h3>
+    <div id="prevVarList"></div>
+    <label class="field-label" for="prevVarNote">Catatan Item (opsional)</label>
+    <input id="prevVarNote" class="field" type="text" placeholder="Contoh: less sugar, ekstra pedas..." maxlength="120" />
+    <div id="prevVarErr" class="msg err" style="display:none;margin-top:6px;"></div>
+    <div class="var-total-line"><span>Subtotal Item</span><span id="prevVarTotal">Rp 0</span></div>
+    <div class="cart-actions" style="margin-top:10px;">
+      <button id="prevVarCancel" class="btn-outline-sm" type="button">Batal</button>
+      <button id="prevVarAdd" class="btn-primary-sm" type="button">Tambah ke Keranjang</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function() {
   var PRODUCTS = $safeJson;
   var CATS = $categoriesJson;
   var PAYMENTS = $safePaymentsJson;
+  var PREP_MINUTES = $safePrepMinutes;
   var activeCat = "Semua";
   var searchQuery = "";
   var serviceMode = "${if (webConfig.allowDineIn) "DINE_IN" else "TAKE_AWAY"}";
   var cart = {};
   var cartOpen = false;
   var simOrder = null;
+  var modalProd = null;
+  var modalSel = {};
+
+  function copyPreviewText(text, btn, label) {
+    function flash() {
+      btn.classList.add("copied");
+      btn.textContent = "Tersalin ✓";
+      setTimeout(function() { btn.classList.remove("copied"); btn.textContent = label; }, 1600);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(flash).catch(flash);
+    } else {
+      flash();
+    }
+  }
+  function productQty(pid) {
+    var s = 0;
+    Object.keys(cart).forEach(function(k) { if (cart[k] && cart[k].product_id === pid) s += cart[k].qty; });
+    return s;
+  }
+  function addCartItem(prod, picks, note) {
+    var extra = 0;
+    var labels = [];
+    var ids = [];
+    (picks || []).forEach(function(pk) {
+      extra += Number(pk.extraPrice || 0);
+      labels.push(pk.groupName + ": " + pk.label);
+      ids.push(pk.id);
+    });
+    ids.sort();
+    var cleanNote = (note || "").trim();
+    var key = prod.id + "|" + ids.join(",") + "|" + cleanNote;
+    if (!cart[key]) {
+      cart[key] = { product_id: prod.id, variant_label: labels.join(", "), unit_price: prod.price + extra, note: cleanNote, qty: 1 };
+    } else {
+      cart[key].qty += 1;
+    }
+    renderGrid();
+    renderCart();
+  }
+  function getModalPicks() {
+    var out = [];
+    if (!modalProd) return out;
+    (modalProd.variantGroups || []).forEach(function(g) {
+      var arr = modalSel[g.name] || [];
+      (g.options || []).forEach(function(opt) {
+        if (arr.indexOf(opt.id) >= 0) out.push({ id: opt.id, groupName: g.name, label: opt.label, extraPrice: opt.extraPrice });
+      });
+    });
+    return out;
+  }
+  function renderPrevVarModal() {
+    var list = document.getElementById("prevVarList");
+    list.innerHTML = "";
+    if (!modalProd) return;
+    (modalProd.variantGroups || []).forEach(function(g) {
+      var wrap = makeEl("div", "var-group");
+      var head = makeEl("div", "var-group-head");
+      head.appendChild(makeEl("div", "var-group-title", g.name));
+      var bText = (g.isRequired ? "Wajib • " : "Opsional • ") + (g.allowMultiple ? "Bisa lebih dari 1" : "Pilih 1");
+      head.appendChild(makeEl("span", "var-group-badge" + (g.isRequired ? " req" : ""), bText));
+      wrap.appendChild(head);
+      var cur = modalSel[g.name] || [];
+      (g.options || []).forEach(function(opt) {
+        var sel = cur.indexOf(opt.id) >= 0;
+        var b = makeEl("button", "var-opt" + (sel ? " selected" : ""));
+        b.type = "button";
+        var left = makeEl("div", "var-opt-left");
+        left.appendChild(makeEl("span", "var-check" + (g.allowMultiple ? " multi" : ""), sel ? "✓" : ""));
+        left.appendChild(makeEl("span", "", opt.label));
+        b.appendChild(left);
+        b.appendChild(makeEl("span", "", Number(opt.extraPrice || 0) > 0 ? ("+" + rupiah(opt.extraPrice)) : "Gratis"));
+        b.addEventListener("click", function() {
+          document.getElementById("prevVarErr").style.display = "none";
+          var next = (modalSel[g.name] || []).slice();
+          if (g.allowMultiple) {
+            var idx = next.indexOf(opt.id);
+            if (idx >= 0) next.splice(idx, 1); else next.push(opt.id);
+          } else {
+            next = (!g.isRequired && next.length === 1 && next[0] === opt.id) ? [] : [opt.id];
+          }
+          modalSel[g.name] = next;
+          renderPrevVarModal();
+        });
+        wrap.appendChild(b);
+      });
+      list.appendChild(wrap);
+    });
+    var total = modalProd.price;
+    getModalPicks().forEach(function(pk) { total += Number(pk.extraPrice || 0); });
+    document.getElementById("prevVarTotal").textContent = rupiah(total);
+  }
+  function openPrevVarModal(prod) {
+    modalProd = prod;
+    modalSel = {};
+    (prod.variantGroups || []).forEach(function(g) {
+      modalSel[g.name] = (g.isRequired && g.options && g.options.length > 0) ? [g.options[0].id] : [];
+    });
+    document.getElementById("prevVarTitle").textContent = prod.name;
+    document.getElementById("prevVarNote").value = "";
+    document.getElementById("prevVarErr").style.display = "none";
+    renderPrevVarModal();
+    document.getElementById("prevVarModal").classList.add("show");
+  }
 
   function rupiah(n) {
     var num = Math.max(0, Math.round(Number(n) || 0));
@@ -968,6 +1139,10 @@ object WebMenuHtmlBuilder {
         top.appendChild(makeEl("span", "badge", item.badge));
       }
       top.appendChild(makeEl("h2", "name", item.name));
+      var groups = Array.isArray(item.variantGroups) ? item.variantGroups : [];
+      if (groups.length > 0) {
+        top.appendChild(makeEl("span", "var-hint", groups.length + " grup varian"));
+      }
       if (item.desc) top.appendChild(makeEl("p", "desc", item.desc));
       body.appendChild(top);
 
@@ -977,38 +1152,37 @@ object WebMenuHtmlBuilder {
       if (item.unit) priceWrap.appendChild(makeEl("span", "unit", " / " + item.unit));
       footer.appendChild(priceWrap);
 
-      var qty = cart[item.id] || 0;
+      var qty = productQty(item.id);
       if (item.soldOut) {
         var offBtn = makeEl("button", "add-btn", "Habis");
         offBtn.disabled = true;
         footer.appendChild(offBtn);
+      } else if (groups.length > 0) {
+        var pickBtn = makeEl("button", "add-btn", qty > 0 ? ("+ Varian (" + qty + ")") : "+ Pilih");
+        pickBtn.type = "button";
+        pickBtn.addEventListener("click", function() { openPrevVarModal(item); });
+        footer.appendChild(pickBtn);
       } else if (qty <= 0) {
         var addBtn = makeEl("button", "add-btn", "+ Tambah");
         addBtn.type = "button";
-        addBtn.addEventListener("click", function() {
-          cart[item.id] = 1;
-          renderGrid();
-          renderCart();
-        });
+        addBtn.addEventListener("click", function() { addCartItem(item, [], ""); });
         footer.appendChild(addBtn);
       } else {
+        var sKey = item.id + "||";
         var qBox = makeEl("div", "qty-box");
         var minus = makeEl("button", "qty-btn", "−");
         minus.type = "button";
         minus.addEventListener("click", function() {
-          cart[item.id] = Math.max(0, (cart[item.id] || 0) - 1);
-          if (cart[item.id] === 0) delete cart[item.id];
+          if (!cart[sKey]) return;
+          cart[sKey].qty = Math.max(0, cart[sKey].qty - 1);
+          if (cart[sKey].qty === 0) delete cart[sKey];
           renderGrid();
           renderCart();
         });
         var val = makeEl("span", "qty-val", String(qty));
         var plus = makeEl("button", "qty-btn", "+");
         plus.type = "button";
-        plus.addEventListener("click", function() {
-          cart[item.id] = (cart[item.id] || 0) + 1;
-          renderGrid();
-          renderCart();
-        });
+        plus.addEventListener("click", function() { addCartItem(item, [], ""); });
         qBox.appendChild(minus);
         qBox.appendChild(val);
         qBox.appendChild(plus);
@@ -1026,34 +1200,38 @@ object WebMenuHtmlBuilder {
     var listEl = document.getElementById("cartItemsList");
     listEl.innerHTML = "";
 
-    Object.keys(cart).forEach(function(id) {
-      var prod = PRODUCTS.find(function(p) { return p.id === id; });
+    Object.keys(cart).forEach(function(key) {
+      var entry = cart[key];
+      if (!entry || entry.qty <= 0) return;
+      var prod = PRODUCTS.find(function(p) { return p.id === entry.product_id; });
       if (!prod) return;
-      var qty = cart[id];
-      var sub = qty * prod.price;
-      totalItems += qty;
+      var sub = entry.qty * entry.unit_price;
+      totalItems += entry.qty;
       totalPrice += sub;
 
       var row = makeEl("div", "cart-item-row");
       var info = makeEl("div", "cart-item-info");
-      info.appendChild(makeEl("div", "cart-item-name", prod.name));
-      info.appendChild(makeEl("div", "cart-item-price", rupiah(prod.price) + " × " + qty + " = " + rupiah(sub)));
+      info.appendChild(makeEl("div", "cart-item-name", prod.name + (entry.variant_label ? (" • " + entry.variant_label) : "")));
+      info.appendChild(makeEl("div", "cart-item-price", rupiah(entry.unit_price) + " × " + entry.qty + " = " + rupiah(sub)));
+      if (entry.note) info.appendChild(makeEl("div", "cart-note", "Catatan: " + entry.note));
       row.appendChild(info);
 
       var qBox = makeEl("div", "qty-box");
       var minus = makeEl("button", "qty-btn", "−");
       minus.type = "button";
       minus.addEventListener("click", function() {
-        cart[id] = Math.max(0, (cart[id] || 0) - 1);
-        if (cart[id] === 0) delete cart[id];
+        if (!cart[key]) return;
+        cart[key].qty = Math.max(0, cart[key].qty - 1);
+        if (cart[key].qty === 0) delete cart[key];
         renderGrid();
         renderCart();
       });
-      var val = makeEl("span", "qty-val", String(qty));
+      var val = makeEl("span", "qty-val", String(entry.qty));
       var plus = makeEl("button", "qty-btn", "+");
       plus.type = "button";
       plus.addEventListener("click", function() {
-        cart[id] = (cart[id] || 0) + 1;
+        if (!cart[key]) return;
+        cart[key].qty += 1;
         renderGrid();
         renderCart();
       });
@@ -1083,7 +1261,7 @@ object WebMenuHtmlBuilder {
     }
     panel.classList.add("show");
     document.getElementById("statusSummary").textContent =
-      simOrder.name + " • " + simOrder.wa + " • " + (simOrder.mode === "DINE_IN" ? "Makan di Tempat" : "Take Away") + " • " + simOrder.payLabel + " • " + rupiah(simOrder.total);
+      simOrder.name + " • " + simOrder.wa + " • " + (simOrder.mode === "DINE_IN" ? "Makan di Tempat" : "Take Away") + " • " + simOrder.payLabel + " • " + rupiah(simOrder.total) + " • Estimasi siap ~" + PREP_MINUTES + " mnt";
 
     var steps = simOrder.payType === "TUNAI"
       ? ["Pesanan dikirim ke penjual", "Diterima & sedang diproses", readyLabel(simOrder.mode), "Selesai (masuk Riwayat Transaksi)"]
@@ -1103,6 +1281,21 @@ object WebMenuHtmlBuilder {
     if (simOrder.payType !== "TUNAI" && simOrder.step === 1) {
       qBox.style.display = "flex";
       qBox.innerHTML = "";
+      var exact = Math.max(0, Math.round(Number(simOrder.total) || 0));
+      var amtBox = makeEl("div", "amount-box");
+      amtBox.appendChild(makeEl("div", "amount-label", "Total Bayar Tepat"));
+      amtBox.appendChild(makeEl("div", "amount-val", rupiah(exact)));
+      var cBtn = makeEl("button", "copy-btn", "Salin Nominal");
+      cBtn.type = "button";
+      cBtn.addEventListener("click", function() { copyPreviewText(String(exact), cBtn, "Salin Nominal"); });
+      amtBox.appendChild(cBtn);
+      qBox.appendChild(amtBox);
+      if (simOrder.accountNumber) {
+        var rBtn = makeEl("button", "copy-btn", "Salin No. Rekening");
+        rBtn.type = "button";
+        rBtn.addEventListener("click", function() { copyPreviewText(String(simOrder.accountNumber).replace(/\s+/g, ""), rBtn, "Salin No. Rekening"); });
+        qBox.appendChild(rBtn);
+      }
       if (simOrder.qrisImg && simOrder.qrisImg.indexOf("data:image/") === 0) {
         var img = document.createElement("img");
         img.src = simOrder.qrisImg;
@@ -1111,7 +1304,7 @@ object WebMenuHtmlBuilder {
       } else {
         qBox.appendChild(makeEl("div", "qris-placeholder", "Tampilan QRIS / Rekening Toko"));
       }
-      qBox.appendChild(makeEl("div", "", "Di halaman asli, pelanggan dapat langsung mengunggah foto bukti transfer pada tahap ini."));
+      qBox.appendChild(makeEl("div", "", "Di halaman asli, pelanggan dapat langsung mengunduh QRIS & mengunggah foto bukti transfer pada tahap ini."));
     } else {
       qBox.style.display = "none";
     }
@@ -1165,13 +1358,34 @@ object WebMenuHtmlBuilder {
     renderCart();
   });
 
+  document.getElementById("prevVarCancel").addEventListener("click", function() {
+    modalProd = null;
+    document.getElementById("prevVarModal").classList.remove("show");
+  });
+  document.getElementById("prevVarAdd").addEventListener("click", function() {
+    if (!modalProd) return;
+    var errEl = document.getElementById("prevVarErr");
+    var groups = modalProd.variantGroups || [];
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      if (g.isRequired && (!modalSel[g.name] || modalSel[g.name].length === 0)) {
+        errEl.textContent = "Pilih opsi wajib pada grup: " + g.name;
+        errEl.style.display = "block";
+        return;
+      }
+    }
+    addCartItem(modalProd, getModalPicks(), document.getElementById("prevVarNote").value || "");
+    modalProd = null;
+    document.getElementById("prevVarModal").classList.remove("show");
+  });
+
   document.getElementById("simulateOrderBtn").addEventListener("click", function() {
     var msg = document.getElementById("prevMsg");
     msg.innerHTML = "";
     var total = 0;
-    Object.keys(cart).forEach(function(id) {
-      var prod = PRODUCTS.find(function(p) { return p.id === id; });
-      if (prod) total += prod.price * cart[id];
+    Object.keys(cart).forEach(function(k) {
+      var entry = cart[k];
+      if (entry && entry.qty > 0) total += entry.unit_price * entry.qty;
     });
     if (total <= 0) {
       msg.appendChild(makeEl("div", "msg err", "Keranjang masih kosong."));
@@ -1195,6 +1409,7 @@ object WebMenuHtmlBuilder {
       payType: pm.type,
       payLabel: pm.label,
       qrisImg: pm.qrisImg || "",
+      accountNumber: pm.accountNumber || "",
       total: total,
       step: 0
     };

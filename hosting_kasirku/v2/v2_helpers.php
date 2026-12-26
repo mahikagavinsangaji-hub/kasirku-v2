@@ -574,3 +574,318 @@ function kasirku_v2_compute_fee(string $feeType, int $feeValue, int $baseAmount)
     }
     return $feeValue;
 }
+
+const KASIRKU_V2_PAYMENT_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Mengembalikan stok varian / produk dari item pesanan secara aman.
+ * Wajib dipanggil di dalam PDO transaction.
+ */
+function kasirku_v2_restore_order_stock(PDO $pdo, string $storeId, string $orderId, int $nowMs): void
+{
+    $itStmt = $pdo->prepare(
+        'SELECT product_id, variant_id, qty FROM order_items WHERE store_id = ? AND order_id = ?'
+    );
+    $itStmt->execute([$storeId, $orderId]);
+    foreach ($itStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $it) {
+        $qty = max(0, (int)($it['qty'] ?? 0));
+        if ($qty <= 0) {
+            continue;
+        }
+        $variantId = trim((string)($it['variant_id'] ?? ''));
+        $productId = trim((string)($it['product_id'] ?? ''));
+        if ($variantId !== '') {
+            $pdo->prepare(
+                'UPDATE product_variants SET stok = stok + ?, updated_at_ms = ? WHERE store_id = ? AND id = ? AND is_unlimited = 0'
+            )->execute([$qty, $nowMs, $storeId, $variantId]);
+        } elseif ($productId !== '') {
+            $pdo->prepare(
+                'UPDATE products SET stok = stok + ?, updated_at_ms = ? WHERE store_id = ? AND id = ? AND stok >= 0 AND stok < 999999'
+            )->execute([$qty, $nowMs, $storeId, $productId]);
+        }
+    }
+    kasirku_v2_restore_order_addons($pdo, $storeId, $orderId, $nowMs);
+}
+
+/**
+ * Membatalkan 1 pesanan secara atomik (hanya jika status masih termasuk $allowedStatuses)
+ * dan mengembalikan stok produk/varian.
+ */
+function kasirku_v2_cancel_order_and_restore_stock(
+    PDO $pdo,
+    string $storeId,
+    string $orderId,
+    array $allowedStatuses,
+    string $newPaymentStatus,
+    string $reason,
+    string $actorUserId,
+    string $actorRole,
+    string $auditAction
+): array {
+    $nowMs = kasirku_now_ms();
+    $cleanReason = substr(trim($reason), 0, 255);
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT * FROM orders WHERE store_id = ? AND id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([$storeId, $orderId]);
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            $pdo->rollBack();
+            return ['ok' => false, 'code' => 'ORDER_NOT_FOUND'];
+        }
+        $currentStatus = (string)($order['order_status'] ?? '');
+        if (!in_array($currentStatus, $allowedStatuses, true)) {
+            $pdo->rollBack();
+            return ['ok' => false, 'code' => 'INVALID_ORDER_STATUS', 'current_status' => $currentStatus];
+        }
+
+        kasirku_v2_restore_order_stock($pdo, $storeId, $orderId, $nowMs);
+
+        $upd = $pdo->prepare(
+            "UPDATE orders
+             SET order_status = 'DIBATALKAN',
+                 payment_status = ?,
+                 rejection_reason = ?,
+                 updated_at_ms = ?,
+                 version = version + 1
+             WHERE store_id = ? AND id = ?"
+        );
+        $upd->execute([$newPaymentStatus, $cleanReason, $nowMs, $storeId, $orderId]);
+
+        kasirku_v2_emit_event($pdo, $storeId, $orderId, 'ORDER_STATUS_CHANGED', [
+            'order_id' => $orderId,
+            'queue_code' => (string)($order['queue_code'] ?? ''),
+            'order_status' => 'DIBATALKAN',
+            'payment_status' => $newPaymentStatus,
+            'reason' => $cleanReason,
+        ], 'cancel_' . $orderId . '_' . $nowMs);
+
+        kasirku_v2_audit(
+            $pdo,
+            $storeId,
+            $actorUserId,
+            $actorRole,
+            'orders',
+            $orderId,
+            $auditAction,
+            $cleanReason,
+            ['order_status' => $currentStatus],
+            ['order_status' => 'DIBATALKAN', 'payment_status' => $newPaymentStatus]
+        );
+
+        $pdo->commit();
+        return [
+            'ok' => true,
+            'order_id' => $orderId,
+            'order_status' => 'DIBATALKAN',
+            'payment_status' => $newPaymentStatus,
+            'rejection_reason' => $cleanReason,
+            'updated_at_ms' => $nowMs,
+        ];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[kasirku][v2][cancel_order] ' . $e->getMessage());
+        return ['ok' => false, 'code' => 'CANCEL_FAILED'];
+    }
+}
+
+/**
+ * Lazy sweep tanpa cron: otomatis membatalkan pesanan non-tunai yang sudah diterima penjual
+ * (MENUNGGU_UPLOAD_BUKTI) namun tidak mengunggah bukti pembayaran selama 5 menit.
+ */
+function kasirku_v2_expire_unpaid_orders(PDO $pdo, string $storeId = '', string $onlyOrderId = ''): int
+{
+    $nowMs = kasirku_now_ms();
+    $cutoffMs = $nowMs - KASIRKU_V2_PAYMENT_TIMEOUT_MS;
+    $sql = "SELECT store_id, id
+            FROM orders
+            WHERE order_status = 'MENUNGGU_UPLOAD_BUKTI'
+              AND UPPER(payment_method) <> 'TUNAI'
+              AND is_deleted = 0
+              AND updated_at_ms > 0
+              AND updated_at_ms <= ?";
+    $params = [$cutoffMs];
+    if ($storeId !== '') {
+        $sql .= ' AND store_id = ?';
+        $params[] = $storeId;
+    }
+    if ($onlyOrderId !== '') {
+        $sql .= ' AND id = ?';
+        $params[] = $onlyOrderId;
+    }
+    $sql .= ' ORDER BY updated_at_ms ASC LIMIT 50';
+
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return 0;
+    }
+
+    $expiredCount = 0;
+    foreach ($candidates as $cand) {
+        $sid = (string)($cand['store_id'] ?? '');
+        $oid = (string)($cand['id'] ?? '');
+        if ($sid === '' || $oid === '') {
+            continue;
+        }
+        $res = kasirku_v2_cancel_order_and_restore_stock(
+            $pdo,
+            $sid,
+            $oid,
+            ['MENUNGGU_UPLOAD_BUKTI'],
+            'EXPIRED',
+            'Dibatalkan otomatis (melewati batas 5 menit tanpa bukti pembayaran)',
+            'SYSTEM',
+            'SYSTEM',
+            'AUTO_EXPIRE_UNPAID'
+        );
+        if (!empty($res['ok'])) {
+            $expiredCount++;
+        }
+    }
+    return $expiredCount;
+}
+
+function kasirku_v2_web_meta_path(string $storeId): ?string
+{
+    $safeStore = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($storeId)) ?? '';
+    if ($safeStore === '') {
+        return null;
+    }
+    $root = dirname(__DIR__) . '/uploads_private';
+    if (!is_dir($root) && !mkdir($root, 0750, true) && !is_dir($root)) {
+        return null;
+    }
+    $htaccess = $root . '/.htaccess';
+    if (!file_exists($htaccess)) {
+        @file_put_contents($htaccess, "Order allow,deny\nDeny from all\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n");
+    }
+    $metaDir = $root . '/web_meta';
+    if (!is_dir($metaDir) && !mkdir($metaDir, 0750, true) && !is_dir($metaDir)) {
+        return null;
+    }
+    $realDir = realpath($metaDir);
+    if ($realDir === false) {
+        return null;
+    }
+    $target = $realDir . DIRECTORY_SEPARATOR . $safeStore . '.json';
+    if (!str_starts_with($target, $realDir . DIRECTORY_SEPARATOR)) {
+        return null;
+    }
+    return $target;
+}
+
+function kasirku_v2_get_web_meta(string $storeId): array
+{
+    $defaults = ['prep_minutes' => 15];
+    $path = kasirku_v2_web_meta_path($storeId);
+    if ($path === null || !is_file($path)) {
+        return $defaults;
+    }
+    $raw = @file_get_contents($path);
+    $decoded = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($decoded)) {
+        return $defaults;
+    }
+    return [
+        'prep_minutes' => max(5, min(120, (int)($decoded['prep_minutes'] ?? 15))),
+    ];
+}
+
+function kasirku_v2_save_web_meta(string $storeId, array $meta): bool
+{
+    $path = kasirku_v2_web_meta_path($storeId);
+    if ($path === null) {
+        return false;
+    }
+    $clean = [
+        'prep_minutes' => max(5, min(120, (int)($meta['prep_minutes'] ?? 15))),
+        'updated_at_ms' => kasirku_now_ms(),
+    ];
+    $ok = @file_put_contents($path, (string)json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+    if ($ok !== false) {
+        @chmod($path, 0640);
+        return true;
+    }
+    return false;
+}
+
+function kasirku_v2_order_addons_path(string $orderId): ?string
+{
+    $safeOrder = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($orderId)) ?? '';
+    if ($safeOrder === '') {
+        return null;
+    }
+    $root = dirname(__DIR__) . '/uploads_private';
+    if (!is_dir($root) && !mkdir($root, 0750, true) && !is_dir($root)) {
+        return null;
+    }
+    $htaccess = $root . '/.htaccess';
+    if (!file_exists($htaccess)) {
+        @file_put_contents($htaccess, "Order allow,deny\nDeny from all\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n");
+    }
+    $dir = $root . '/order_addons';
+    if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
+        return null;
+    }
+    $realDir = realpath($dir);
+    if ($realDir === false) {
+        return null;
+    }
+    $target = $realDir . DIRECTORY_SEPARATOR . $safeOrder . '.json';
+    if (!str_starts_with($target, $realDir . DIRECTORY_SEPARATOR)) {
+        return null;
+    }
+    return $target;
+}
+
+function kasirku_v2_save_order_addons(string $orderId, array $decrementedAddons): void
+{
+    if (count($decrementedAddons) === 0) {
+        return;
+    }
+    $path = kasirku_v2_order_addons_path($orderId);
+    if ($path === null) {
+        return;
+    }
+    $clean = [];
+    foreach ($decrementedAddons as $entry) {
+        $vid = trim((string)($entry['variant_id'] ?? ''));
+        $qty = max(0, (int)($entry['qty'] ?? 0));
+        if ($vid !== '' && $qty > 0) {
+            $clean[] = ['variant_id' => $vid, 'qty' => $qty];
+        }
+    }
+    if (count($clean) > 0) {
+        @file_put_contents($path, (string)json_encode($clean, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        @chmod($path, 0640);
+    }
+}
+
+function kasirku_v2_restore_order_addons(PDO $pdo, string $storeId, string $orderId, int $nowMs): void
+{
+    $path = kasirku_v2_order_addons_path($orderId);
+    if ($path === null || !is_file($path)) {
+        return;
+    }
+    $raw = @file_get_contents($path);
+    $entries = is_string($raw) ? json_decode($raw, true) : null;
+    if (is_array($entries)) {
+        foreach ($entries as $entry) {
+            $vid = trim((string)($entry['variant_id'] ?? ''));
+            $qty = max(0, (int)($entry['qty'] ?? 0));
+            if ($vid !== '' && $qty > 0) {
+                $pdo->prepare(
+                    'UPDATE product_variants SET stok = stok + ?, updated_at_ms = ? WHERE store_id = ? AND id = ? AND is_unlimited = 0'
+                )->execute([$qty, $nowMs, $storeId, $vid]);
+            }
+        }
+    }
+    @unlink($path);
+}

@@ -91,6 +91,8 @@ import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberContainer
 import com.example.util.Formatters
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,10 +131,42 @@ fun QueueV2BoardContent(
     var proofDialogOrder by remember { mutableStateOf<QueueOrderEntity?>(null) }
     var rejectDialogOrder by remember { mutableStateOf<QueueOrderEntity?>(null) }
     var showReservationsDialog by remember { mutableStateOf(false) }
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val latestQueueOrders by androidx.compose.runtime.rememberUpdatedState(queueOrders)
+
+    val hasAwaitingProof = remember(queueOrders) {
+        queueOrders.any { !it.isDeleted && it.orderStatus == "MENUNGGU_UPLOAD_BUKTI" }
+    }
 
     LaunchedEffect(Unit) {
         QueueV2SyncManager.syncOrdersNow(context)
         QueueV2SyncManager.syncReservationsNow(context)
+        while (isActive) {
+            delay(15_000L)
+            QueueV2SyncManager.syncOrdersNow(context)
+        }
+    }
+
+    LaunchedEffect(hasAwaitingProof) {
+        if (!hasAwaitingProof) return@LaunchedEffect
+        var triggeredExpirySync = false
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            nowTickMs = now
+            val anyExpired = latestQueueOrders.any {
+                !it.isDeleted &&
+                    it.orderStatus == "MENUNGGU_UPLOAD_BUKTI" &&
+                    it.updatedAtMs > 0L &&
+                    (now - it.updatedAtMs) >= 300_000L
+            }
+            if (anyExpired && !triggeredExpirySync) {
+                triggeredExpirySync = true
+                QueueV2SyncManager.syncOrdersNow(context)
+            } else if (!anyExpired) {
+                triggeredExpirySync = false
+            }
+            delay(1_000L)
+        }
     }
 
     val filteredOrders = remember(queueOrders, selectedFilter, searchQuery) {
@@ -502,8 +536,9 @@ fun QueueV2BoardContent(
                             }
 
                             if (order.rejectionReason.isNotBlank()) {
+                                val reasonPrefix = if (order.orderStatus.equals("DIBATALKAN", true)) "Alasan Batal" else "Catatan Penolakan"
                                 Text(
-                                    text = "Catatan Penolakan: ${order.rejectionReason}",
+                                    text = "$reasonPrefix: ${order.rejectionReason}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = DangerRed
                                 )
@@ -563,10 +598,21 @@ fun QueueV2BoardContent(
                                             }
                                         }
                                         "MENUNGGU_UPLOAD_BUKTI" -> {
-                                            Surface(color = WarningAmberContainer, shape = RoundedCornerShape(8.dp)) {
+                                            val remainMs = (order.updatedAtMs + 300_000L - nowTickMs).coerceAtLeast(0L)
+                                            val mins = (remainMs / 60_000L).toInt()
+                                            val secs = ((remainMs % 60_000L) / 1000L).toInt()
+                                            val labelText = if (remainMs > 0L) {
+                                                String.format(Locale.ROOT, "Batas bayar %02d:%02d", mins, secs)
+                                            } else {
+                                                "Kedaluwarsa — sinkron..."
+                                            }
+                                            Surface(
+                                                color = if (remainMs <= 60_000L) DangerRedContainer else WarningAmberContainer,
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
                                                 Text(
-                                                    text = "Tunggu Bukti Bayar",
-                                                    color = WarningAmber,
+                                                    text = labelText,
+                                                    color = if (remainMs <= 60_000L) DangerRed else WarningAmber,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

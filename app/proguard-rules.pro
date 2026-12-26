@@ -9,17 +9,15 @@
 -keep @androidx.room.Dao interface * { *; }
 -keep @androidx.room.Database class * { *; }
 
-# Firebase AI Logic, App Check & reCAPTCHA
--keep class com.google.firebase.ai.** { *; }
+# Firebase App Check & reCAPTCHA
 -keep class com.google.firebase.appcheck.** { *; }
 -keep class com.google.android.recaptcha.** { *; }
 -dontwarn com.google.firebase.**
 -dontwarn com.google.android.recaptcha.**
 
-# Kotlinx Serialization (used internally by Firebase AI Logic SDK)
+# Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses
 -keepclassmembers class kotlinx.serialization.json.** { *; }
--keep,includedescriptorclasses class com.google.firebase.ai.**$$serializer { *; }
 -dontwarn kotlinx.serialization.**
 
 # Retrofit & OkHttp

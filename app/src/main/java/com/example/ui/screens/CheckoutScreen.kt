@@ -1,10 +1,7 @@
 package com.example.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,16 +64,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.LocalPosExtrasStore
 import com.example.domain.model.LoyaltyCalculator
 import com.example.domain.model.MemberTier
 import com.example.domain.model.PaymentOrderMode
@@ -85,11 +78,9 @@ import com.example.domain.model.QUICK_CASH_NOMINALS
 import com.example.domain.model.TransactionRecord
 import com.example.domain.model.VoucherValidationResult
 import com.example.domain.model.addQuickCashNominal
-import com.example.ui.components.IndonesianNumberVisualTransformation
 import com.example.ui.components.KeepScreenOnDuringTransaction
 import com.example.ui.components.ReceiptPreviewDialog
 import com.example.ui.theme.DangerRed
-import com.example.ui.theme.DangerRedContainer
 import com.example.ui.theme.OnBrandWhite
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueContainer
@@ -472,443 +463,66 @@ fun CheckoutScreen(
             }
 
             if (showCustomerAndPromo) {
-            // Customer AutoComplete Section
+            // Customer AutoComplete Section (Modular)
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = PureWhite),
-                    border = BorderStroke(1.dp, SlateBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Data Pelanggan", style = MaterialTheme.typography.titleSmall, color = SlateTextPrimary)
-                            }
-                            if (existingMatchedCustomer != null) {
-                                Surface(
-                                    color = SuccessGreenContainer,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "Pelanggan Terdaftar",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = SuccessGreen
-                                        )
-                                    }
-                                }
-                            }
+                CheckoutCustomerCard(
+                    selectedMode = selectedMode,
+                    customers = customers,
+                    matchingCustomers = matchingCustomers,
+                    existingMatchedCustomer = existingMatchedCustomer,
+                    memberTier = memberTier,
+                    customerName = customerName,
+                    customerPhone = customerPhone,
+                    customerNote = customerNote,
+                    saveNewCustomer = saveNewCustomer,
+                    customerDropdownExpanded = customerDropdownExpanded,
+                    onCustomerDropdownExpandedChange = { customerDropdownExpanded = it },
+                    onCustomerNameChange = { customerName = it },
+                    onCustomerPhoneChange = { customerPhone = it },
+                    onCustomerNoteChange = { customerNote = it },
+                    onSaveNewCustomerChange = { saveNewCustomer = it },
+                    onSelectCustomer = { cust ->
+                        customerName = cust.nama
+                        if (cust.noTelepon.isNotBlank()) {
+                            customerPhone = cust.noTelepon
                         }
-
-                        ExposedDropdownMenuBox(
-                            expanded = customerDropdownExpanded && matchingCustomers.isNotEmpty(),
-                            onExpandedChange = { customerDropdownExpanded = it }
-                        ) {
-                            OutlinedTextField(
-                                value = customerName,
-                                onValueChange = {
-                                    customerName = it
-                                    customerDropdownExpanded = true
-                                },
-                                label = {
-                                    Text(
-                                        when (selectedMode) {
-                                            PaymentOrderMode.HUTANG -> "Nama Pelanggan (Penghutang)"
-                                            PaymentOrderMode.BUAT_PESANAN -> "Nama Pelanggan / Nomor Meja"
-                                            PaymentOrderMode.GABUNGKAN_PESANAN -> "Nama Pelanggan / Pesanan Gabungan"
-                                            PaymentOrderMode.HARGA_KHUSUS -> "Nama Keluarga / Sahabat"
-                                            PaymentOrderMode.BAYAR_LANGSUNG -> "Nama Pelanggan (Opsional / Ketik untuk cari)"
-                                        }
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (customers.isNotEmpty()) {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(
-                                            expanded = customerDropdownExpanded && matchingCustomers.isNotEmpty()
-                                        )
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(MenuAnchorType.PrimaryEditable, enabled = true)
-                                    .testTag("checkout_customer_input"),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-
-                            ExposedDropdownMenu(
-                                expanded = customerDropdownExpanded && matchingCustomers.isNotEmpty(),
-                                onDismissRequest = { customerDropdownExpanded = false }
-                            ) {
-                                matchingCustomers.forEach { cust ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(cust.nama, fontWeight = FontWeight.SemiBold)
-                                                val sub = buildString {
-                                                    if (cust.noTelepon.isNotBlank()) append(cust.noTelepon)
-                                                    if (cust.totalTransaksi > 0) {
-                                                        if (isNotEmpty()) append(" • ")
-                                                        append("${Formatters.number(cust.totalTransaksi)} trx")
-                                                    }
-                                                }
-                                                if (sub.isNotBlank()) {
-                                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            customerName = cust.nama
-                                            if (cust.noTelepon.isNotBlank()) {
-                                                customerPhone = cust.noTelepon
-                                            }
-                                            customerDropdownExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = customerPhone,
-                            onValueChange = { customerPhone = it.filter { ch -> ch.isDigit() || ch == '+' } },
-                            label = { Text("No. WhatsApp Pelanggan (Opsional untuk kirim struk)") },
-                            placeholder = { Text("081234567890") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("checkout_wa_phone_input"),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        OutlinedTextField(
-                            value = customerNote,
-                            onValueChange = { customerNote = it },
-                            label = { Text("Keterangan Pelanggan / Pesanan (Opsional)") },
-                            placeholder = { Text("Misal: Meja 5 / Tanpa sambal / Antar jam 12") },
-                            maxLines = 2,
-                            modifier = Modifier.fillMaxWidth().testTag("checkout_customer_note_input"),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        if (existingMatchedCustomer != null) {
-                            Surface(
-                                color = PrimaryBlueContainer.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                FlowRow(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(color = PrimaryBlue, shape = RoundedCornerShape(6.dp)) {
-                                        Text(
-                                            text = "Member ${memberTier.label}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = OnBrandWhite,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                    Surface(color = WarningAmberContainer, shape = RoundedCornerShape(6.dp)) {
-                                        Text(
-                                            text = "${Formatters.number(existingMatchedCustomer.loyaltyPoints)} Poin",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = WarningAmber,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                    if (existingMatchedCustomer.creditBalance > 0L) {
-                                        Surface(color = SuccessGreenContainer, shape = RoundedCornerShape(6.dp)) {
-                                            Text(
-                                                text = "Saldo ${Formatters.rupiah(existingMatchedCustomer.creditBalance)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = SuccessGreen,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (existingMatchedCustomer == null && (customerName.isNotBlank() || customerPhone.isNotBlank())) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Simpan Pelanggan Baru?",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = SlateTextSecondary
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = saveNewCustomer,
-                                        onClick = { saveNewCustomer = true },
-                                        label = { Text("Ya") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = SuccessGreenContainer,
-                                            selectedLabelColor = SuccessGreen
-                                        ),
-                                        modifier = Modifier.testTag("checkout_save_customer_yes")
-                                    )
-                                    FilterChip(
-                                        selected = !saveNewCustomer,
-                                        onClick = { saveNewCustomer = false },
-                                        label = { Text("Tidak") },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = PrimaryBlueContainer,
-                                            selectedLabelColor = PrimaryBlue
-                                        ),
-                                        modifier = Modifier.testTag("checkout_save_customer_no")
-                                    )
-                                }
-                            }
-                        }
+                        customerDropdownExpanded = false
                     }
-                }
+                )
             }
 
-            // Member Loyalty, Voucher Promo & Saldo Kredit
+            // Member Loyalty, Voucher Promo & Saldo Kredit (Modular)
             if (selectedMode != PaymentOrderMode.GABUNGKAN_PESANAN && cart.isNotEmpty()) {
                 item {
-                    val activeVouchers = remember(promoVouchers, todayIso) {
-                        promoVouchers.filter { v ->
-                            v.active && !v.isExhausted() &&
-                                (v.expiryDate.isBlank() || v.expiryDate.take(10) >= todayIso.take(10))
-                        }
-                    }
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = PureWhite),
-                        border = BorderStroke(1.dp, SlateBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.LocalOffer, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Member, Voucher & Poin Loyalty", style = MaterialTheme.typography.titleSmall)
-                            }
-
-                            if (selectedMode != PaymentOrderMode.HARGA_KHUSUS) {
-                                val tierPct = LoyaltyCalculator.discountPercentForTier(memberTier, loyaltyConfig)
-                                if (existingMatchedCustomer != null && loyaltyConfig.enabled && tierPct > 0) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                "Diskon Member ${memberTier.label} (${Formatters.percent(tierPct.toDouble())})",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                "Otomatis hemat ${Formatters.rupiah(LoyaltyCalculator.computeMemberTierDiscount(rawOrderSubtotal, memberTier, loyaltyConfig))}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = SuccessGreen
-                                            )
-                                        }
-                                        Switch(
-                                            checked = useMemberTierDiscount,
-                                            onCheckedChange = { useMemberTierDiscount = it },
-                                            modifier = Modifier.testTag("checkout_member_discount_switch")
-                                        )
-                                    }
-                                    HorizontalDivider(color = SlateBorder)
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OutlinedTextField(
-                                        value = voucherInput,
-                                        onValueChange = {
-                                            voucherInput = it.uppercase()
-                                            voucherFeedback = ""
-                                        },
-                                        label = { Text("Kode Promo / Voucher") },
-                                        placeholder = { Text("Misal: HEMAT10") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f).testTag("checkout_voucher_input"),
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    if (appliedVoucherCode.isNotBlank() && appliedVoucherCode == voucherInput.trim().uppercase()) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                appliedVoucherCode = ""
-                                                voucherInput = ""
-                                                voucherFeedback = ""
-                                            },
-                                            modifier = Modifier.height(52.dp).testTag("checkout_voucher_clear_button"),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) { Text("Hapus") }
-                                    } else {
-                                        Button(
-                                            onClick = {
-                                                val code = voucherInput.trim().uppercase()
-                                                val found = promoVouchers.firstOrNull { it.normalizedCode == code }
-                                                if (found == null) {
-                                                    voucherFeedback = "Kode '$code' tidak ditemukan."
-                                                } else {
-                                                    val res = LoyaltyCalculator.validateAndComputeVoucher(found, afterTier, memberTier, todayIso)
-                                                    if (res.valid) {
-                                                        appliedVoucherCode = found.normalizedCode
-                                                        voucherInput = found.normalizedCode
-                                                        voucherFeedback = "Voucher aktif: hemat ${Formatters.rupiah(res.discountAmount)}"
-                                                    } else {
-                                                        voucherFeedback = res.errorMessage
-                                                    }
-                                                }
-                                            },
-                                            enabled = voucherInput.isNotBlank(),
-                                            modifier = Modifier.height(52.dp).testTag("checkout_voucher_apply_button"),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) { Text("Pakai") }
-                                    }
-                                }
-
-                                if (activeVouchers.isNotEmpty()) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(activeVouchers, key = { it.id }) { v ->
-                                            val isSelected = appliedVoucherCode == v.normalizedCode
-                                            val benefitLabel = if (v.discountType == PromoVoucher.TYPE_NOMINAL) {
-                                                Formatters.rupiah(v.discountValue)
-                                            } else Formatters.percent(v.discountValue.toDouble())
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = {
-                                                    if (isSelected) {
-                                                        appliedVoucherCode = ""
-                                                        voucherInput = ""
-                                                        voucherFeedback = ""
-                                                    } else {
-                                                        voucherInput = v.normalizedCode
-                                                        val res = LoyaltyCalculator.validateAndComputeVoucher(v, afterTier, memberTier, todayIso)
-                                                        if (res.valid) {
-                                                            appliedVoucherCode = v.normalizedCode
-                                                            voucherFeedback = "Voucher aktif: hemat ${Formatters.rupiah(res.discountAmount)}"
-                                                        } else {
-                                                            voucherFeedback = res.errorMessage
-                                                        }
-                                                    }
-                                                },
-                                                label = { Text("${v.normalizedCode} ($benefitLabel)") },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = SuccessGreenContainer,
-                                                    selectedLabelColor = SuccessGreen
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-
-                                val displayedFeedback = when {
-                                    appliedVoucherCode.isNotBlank() && !appliedVoucherValidation.valid && appliedVoucherValidation.errorMessage.isNotBlank() ->
-                                        appliedVoucherValidation.errorMessage
-                                    voucherFeedback.isNotBlank() -> voucherFeedback
-                                    else -> ""
-                                }
-                                if (displayedFeedback.isNotBlank()) {
-                                    Text(
-                                        text = displayedFeedback,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (appliedVoucherValidation.valid) SuccessGreen else DangerRed
-                                    )
-                                }
-
-                                if (existingMatchedCustomer != null && loyaltyConfig.enabled && existingMatchedCustomer.loyaltyPoints > 0) {
-                                    HorizontalDivider(color = SlateBorder)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedTextField(
-                                            value = pointsToRedeemText,
-                                            onValueChange = { pointsToRedeemText = it.filter { ch -> ch.isDigit() } },
-                                            label = { Text("Tukar Poin (Tersedia: ${Formatters.number(existingMatchedCustomer.loyaltyPoints)})") },
-                                            supportingText = {
-                                                Text("1 poin = ${Formatters.rupiah(loyaltyConfig.redeemValuePerPointRp)}")
-                                            },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f).testTag("checkout_redeem_points_input"),
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        OutlinedButton(
-                                            onClick = {
-                                                val (maxPts, _) = LoyaltyCalculator.computePointRedemption(
-                                                    requestedPoints = existingMatchedCustomer.loyaltyPoints,
-                                                    availablePoints = existingMatchedCustomer.loyaltyPoints,
-                                                    maxDiscountableRp = afterVoucher,
-                                                    config = loyaltyConfig
-                                                )
-                                                pointsToRedeemText = if (maxPts > 0) maxPts.toString() else ""
-                                            },
-                                            modifier = Modifier.height(48.dp).testTag("checkout_redeem_max_points_button"),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) { Text("Maks") }
-                                    }
-                                }
-                            }
-
-                            if (existingMatchedCustomer != null && existingMatchedCustomer.creditBalance > 0L && canSettleDirectly) {
-                                HorizontalDivider(color = SlateBorder)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Gunakan Saldo Kredit Pelanggan",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "Tersedia ${Formatters.rupiah(existingMatchedCustomer.creditBalance)} (dari retur sebelumnya)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PrimaryBlue
-                                        )
-                                    }
-                                    Switch(
-                                        checked = useCreditBalance,
-                                        onCheckedChange = { useCreditBalance = it },
-                                        modifier = Modifier.testTag("checkout_use_credit_switch")
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    CheckoutLoyaltyCard(
+                        selectedMode = selectedMode,
+                        promoVouchers = promoVouchers,
+                        todayIso = todayIso,
+                        loyaltyConfig = loyaltyConfig,
+                        existingMatchedCustomer = existingMatchedCustomer,
+                        memberTier = memberTier,
+                        rawOrderSubtotal = rawOrderSubtotal,
+                        afterTier = afterTier,
+                        afterVoucher = afterVoucher,
+                        canSettleDirectly = canSettleDirectly,
+                        useMemberTierDiscount = useMemberTierDiscount,
+                        voucherInput = voucherInput,
+                        appliedVoucherCode = appliedVoucherCode,
+                        voucherFeedback = voucherFeedback,
+                        appliedVoucherValidation = appliedVoucherValidation,
+                        pointsToRedeemText = pointsToRedeemText,
+                        useCreditBalance = useCreditBalance,
+                        onUseMemberTierDiscountChange = { useMemberTierDiscount = it },
+                        onVoucherInputChange = { voucherInput = it },
+                        onAppliedVoucherChange = { code, input, feedback ->
+                            appliedVoucherCode = code
+                            voucherInput = input
+                            voucherFeedback = feedback
+                        },
+                        onVoucherFeedbackChange = { voucherFeedback = it },
+                        onPointsToRedeemChange = { pointsToRedeemText = it },
+                        onUseCreditBalanceChange = { useCreditBalance = it }
+                    )
                 }
             }
             } // end if (showCustomerAndPromo)
@@ -1048,97 +662,29 @@ fun CheckoutScreen(
                             }
 
                             PaymentOrderMode.HARGA_KHUSUS -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.LocalOffer, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Kategori Harga Khusus", style = MaterialTheme.typography.titleSmall)
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            customUnitPricesText = cart.associate { it.productId to it.hargaJual.toString() }
+                                SpecialPriceModeSection(
+                                    presets = SPECIAL_TIER_PRESETS,
+                                    specialPriceLabel = specialPriceLabel,
+                                    specialSettlementStatus = specialSettlementStatus,
+                                    effectiveTotal = effectiveTotal,
+                                    paymentMethod = paymentMethod,
+                                    paidAmountText = paidAmountText,
+                                    changeAmount = changeAmount,
+                                    autoPrintReceipt = autoPrintReceipt,
+                                    onResetCustomPrices = {
+                                        customUnitPricesText = cart.associate { it.productId to it.hargaJual.toString() }
+                                    },
+                                    onLabelChange = { specialPriceLabel = it },
+                                    onSettlementStatusChange = { specialSettlementStatus = it },
+                                    onSelectPaymentMethod = { method ->
+                                        paymentMethod = method
+                                        if (method == "Non-Tunai") {
+                                            paidAmountText = effectiveTotal.toString()
                                         }
-                                    ) {
-                                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Reset Harga")
-                                    }
-                                }
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SPECIAL_TIER_PRESETS.forEach { preset ->
-                                        FilterChip(
-                                            selected = specialPriceLabel.equals(preset, ignoreCase = true),
-                                            onClick = { specialPriceLabel = preset },
-                                            label = { Text(preset) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = PrimaryBlueContainer,
-                                                selectedLabelColor = PrimaryBlue
-                                            )
-                                        )
-                                    }
-                                }
-
-                                OutlinedTextField(
-                                    value = specialPriceLabel,
-                                    onValueChange = { specialPriceLabel = it },
-                                    label = { Text("Label Harga Khusus (misal: Keluarga / Sahabat)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("checkout_special_label_input"),
-                                    shape = RoundedCornerShape(12.dp)
+                                    },
+                                    onPaidAmountChange = { paidAmountText = it },
+                                    onAutoPrintChange = { autoPrintReceipt = it }
                                 )
-
-                                Text(
-                                    text = "Anda dapat mengubah harga jual tiap barang di daftar item di atas, lalu pilih status penyelesaian transaksi:",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SlateTextSecondary
-                                )
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    listOf(
-                                        "Selesai" to "Bayar Langsung",
-                                        "Pending" to "Buat Pesanan",
-                                        "Hutang" to "Hutang"
-                                    ).forEach { (statusVal, labelText) ->
-                                        FilterChip(
-                                            selected = specialSettlementStatus == statusVal,
-                                            onClick = { specialSettlementStatus = statusVal },
-                                            label = { Text(labelText) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = PrimaryBlueContainer,
-                                                selectedLabelColor = PrimaryBlue
-                                            )
-                                        )
-                                    }
-                                }
-
-                                if (specialSettlementStatus == "Selesai") {
-                                    DirectPaymentSection(
-                                        effectiveTotal = effectiveTotal,
-                                        paymentMethod = paymentMethod,
-                                        paidAmountText = paidAmountText,
-                                        changeAmount = changeAmount,
-                                        autoPrintReceipt = autoPrintReceipt,
-                                        onSelectPaymentMethod = { method ->
-                                            paymentMethod = method
-                                            if (method == "Non-Tunai") {
-                                                paidAmountText = effectiveTotal.toString()
-                                            }
-                                        },
-                                        onPaidAmountChange = { paidAmountText = it },
-                                        onAutoPrintChange = { autoPrintReceipt = it }
-                                    )
-                                }
                             }
 
                             PaymentOrderMode.HUTANG -> {
@@ -1150,156 +696,27 @@ fun CheckoutScreen(
                             }
 
                             PaymentOrderMode.BUAT_PESANAN -> {
-                                val dpVal = orderDpText.toLongOrNull() ?: 0L
-                                val remainingDue = (effectiveTotal - dpVal).coerceAtLeast(0L)
-                                Text(
-                                    text = "Pesanan akan disimpan ke Daftar Pesanan (Open Bill). Anda dapat memasukkan Uang Muka (DP) opsional di bawah ini:",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = SlateTextSecondary
+                                CreateOrderDpModeSection(
+                                    effectiveTotal = effectiveTotal,
+                                    paymentMethod = paymentMethod,
+                                    orderDpText = orderDpText,
+                                    onSelectPaymentMethod = { paymentMethod = it },
+                                    onOrderDpChange = { orderDpText = it }
                                 )
-                                Text("Metode Bayar DP", style = MaterialTheme.typography.titleSmall)
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    listOf("Tunai", "Non-Tunai").forEach { methodKey ->
-                                        FilterChip(
-                                            selected = paymentMethod == methodKey,
-                                            onClick = { paymentMethod = methodKey },
-                                            label = { Text(methodKey) },
-                                            modifier = Modifier.testTag(
-                                                "checkout_dp_payment_${methodKey.lowercase().replace("-", "_")}"
-                                            ),
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = PrimaryBlueContainer,
-                                                selectedLabelColor = PrimaryBlue
-                                            )
-                                        )
-                                    }
-                                }
-                                if (paymentMethod == "Non-Tunai") {
-                                    ActiveNonCashQrPreviewCard()
-                                }
-                                OutlinedTextField(
-                                    value = orderDpText,
-                                    onValueChange = { orderDpText = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Nominal Uang Muka / DP (Rp, Opsional)") },
-                                    prefix = { Text("Rp ") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("checkout_dp_input"),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { orderDpText = "" },
-                                        modifier = Modifier.testTag("checkout_dp_zero_button")
-                                    ) {
-                                        Text("0 / Tanpa DP")
-                                    }
-                                    QUICK_CASH_NOMINALS.forEach { nominal ->
-                                        OutlinedButton(
-                                            onClick = { orderDpText = addQuickCashNominal(orderDpText, nominal) },
-                                            modifier = Modifier.testTag("checkout_dp_nominal_$nominal")
-                                        ) {
-                                            Text("+${Formatters.rupiah(nominal)}")
-                                        }
-                                    }
-                                }
-                                Surface(
-                                    color = if (dpVal >= effectiveTotal && effectiveTotal > 0L) SuccessGreenContainer else PrimaryBlueContainer.copy(alpha = 0.45f),
-                                    border = BorderStroke(1.dp, if (dpVal >= effectiveTotal && effectiveTotal > 0L) SuccessGreen else PrimaryBlue.copy(alpha = 0.4f)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().testTag("checkout_dp_summary_card")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Total Tagihan", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
-                                            Text(Formatters.rupiah(effectiveTotal), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                        }
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Uang Muka (DP)", style = MaterialTheme.typography.bodySmall, color = SlateTextSecondary)
-                                            Text(Formatters.rupiah(dpVal), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PrimaryBlue)
-                                        }
-                                        HorizontalDivider(color = SlateBorder)
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Sisa Tagihan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                Formatters.rupiah(remainingDue),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (remainingDue == 0L) SuccessGreen else DangerRed
-                                            )
-                                        }
-                                        if (dpVal >= effectiveTotal && effectiveTotal > 0L) {
-                                            Text(
-                                                text = "DP sudah mencukupi total tagihan. Saat disimpan, Anda dapat memilih langsung lunas.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = SuccessGreen,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
                             }
 
                             PaymentOrderMode.GABUNGKAN_PESANAN -> {
-                                Text(
-                                    "Pilih pesanan Pending/Hutang untuk digabung:",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                if (mergeableOrders.isEmpty()) {
-                                    Text(
-                                        "Belum ada pesanan Pending atau Hutang yang tersedia.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = SlateTextMuted
-                                    )
-                                } else {
-                                    mergeableOrders.forEach { order ->
-                                        val checked = order.idTransaksi in selectedMergeIds
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    selectedMergeIds = if (checked) {
-                                                        selectedMergeIds - order.idTransaksi
-                                                    } else {
-                                                        selectedMergeIds + order.idTransaksi
-                                                    }
-                                                }
-                                                .padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Checkbox(
-                                                checked = checked,
-                                                onCheckedChange = {
-                                                    selectedMergeIds = if (it) {
-                                                        selectedMergeIds + order.idTransaksi
-                                                    } else {
-                                                        selectedMergeIds - order.idTransaksi
-                                                    }
-                                                }
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = order.parseCustomerName().ifBlank { order.idTransaksi },
-                                                    style = MaterialTheme.typography.titleSmall
-                                                )
-                                                Text(
-                                                    text = "${order.status} • ${order.waktu} • ${Formatters.rupiah(order.totalHarga)}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = SlateTextSecondary
-                                                )
-                                            }
+                                MergeOrdersModeSection(
+                                    mergeableOrders = mergeableOrders,
+                                    selectedMergeIds = selectedMergeIds,
+                                    onToggleOrder = { orderId, checked ->
+                                        selectedMergeIds = if (checked) {
+                                            selectedMergeIds + orderId
+                                        } else {
+                                            selectedMergeIds - orderId
                                         }
                                     }
-                                }
+                                )
                             }
                         }
                     }
@@ -1507,270 +924,3 @@ fun CheckoutScreen(
         )
     }
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DirectPaymentSection(
-    effectiveTotal: Long,
-    paymentMethod: String,
-    paidAmountText: String,
-    changeAmount: Long,
-    autoPrintReceipt: Boolean,
-    onSelectPaymentMethod: (String) -> Unit,
-    onPaidAmountChange: (String) -> Unit,
-    onAutoPrintChange: (Boolean) -> Unit
-) {
-    Text("Pilih Metode Bayar", style = MaterialTheme.typography.titleSmall)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf("Tunai", "Non-Tunai").forEach { methodKey ->
-            FilterChip(
-                selected = paymentMethod == methodKey,
-                onClick = { onSelectPaymentMethod(methodKey) },
-                label = { Text(methodKey) },
-                modifier = Modifier.testTag(
-                    "checkout_payment_${methodKey.lowercase().replace("-", "_")}"
-                ),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = PrimaryBlueContainer,
-                    selectedLabelColor = PrimaryBlue
-                )
-            )
-        }
-    }
-
-    if (paymentMethod == "Non-Tunai") {
-        ActiveNonCashQrPreviewCard()
-    }
-
-    OutlinedTextField(
-        value = paidAmountText,
-        onValueChange = { onPaidAmountChange(it.filter { ch -> ch.isDigit() }) },
-        label = { Text("Uang Diterima (Rp)") },
-        prefix = { Text("Rp ") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        visualTransformation = IndonesianNumberVisualTransformation,
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("checkout_paid_input"),
-        shape = RoundedCornerShape(12.dp)
-    )
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OutlinedButton(
-            onClick = { onPaidAmountChange(effectiveTotal.toString()) },
-            modifier = Modifier.testTag("checkout_uang_pas_button")
-        ) {
-            Text("Uang Pas")
-        }
-        QUICK_CASH_NOMINALS.forEach { nominal ->
-            OutlinedButton(
-                onClick = { onPaidAmountChange(addQuickCashNominal(paidAmountText, nominal)) },
-                modifier = Modifier.testTag("checkout_nominal_$nominal")
-            ) {
-                Text("+${Formatters.rupiah(nominal)}")
-            }
-        }
-    }
-
-    val paidVal = paidAmountText.toLongOrNull() ?: 0L
-    val isCashShort = paymentMethod == "Tunai" && paidVal > 0L && paidVal < effectiveTotal
-    val isCashEnough = paymentMethod != "Tunai" || paidVal >= effectiveTotal
-    val changeBg = when {
-        isCashShort -> com.example.ui.theme.DangerRedContainer
-        isCashEnough && (paidVal > 0L || paymentMethod != "Tunai") -> SuccessGreenContainer
-        else -> SlateBackground
-    }
-    val changeFg = when {
-        isCashShort -> DangerRed
-        isCashEnough && (paidVal > 0L || paymentMethod != "Tunai") -> SuccessGreen
-        else -> SlateTextSecondary
-    }
-    Surface(
-        color = changeBg,
-        border = BorderStroke(1.5.dp, changeFg.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().testTag("checkout_change_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (isCashShort) "KURANG BAYAR" else "KEMBALIAN",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = changeFg
-            )
-            Text(
-                text = if (isCashShort) {
-                    Formatters.rupiah((effectiveTotal - paidVal).coerceAtLeast(0L))
-                } else {
-                    Formatters.rupiah(changeAmount)
-                },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = changeFg
-            )
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text("Cetak Struk Otomatis", style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = autoPrintReceipt, onCheckedChange = onAutoPrintChange)
-    }
-}
-
-@Composable
-private fun ActiveNonCashQrPreviewCard() {
-    val context = LocalContext.current
-    val config = remember(context) { LocalPosExtrasStore.getPaymentQrConfig(context) }
-    var isQrisExpanded by remember(config.showQrisOnCheckout) {
-        mutableStateOf(config.showQrisOnCheckout)
-    }
-    val qrisBitmap = remember(config.qrisImagePath) {
-        if (config.qrisEnabled && config.qrisImagePath.isNotBlank()) {
-            runCatching { BitmapFactory.decodeFile(config.qrisImagePath) }.getOrNull()
-        } else null
-    }
-    val activeBanks = remember(config.bankAccounts) {
-        config.bankAccounts.filter { it.isActive }
-    }
-
-    Surface(
-        color = PrimaryBlueContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("checkout_noncash_qr_preview_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Non-Tunai (QRIS / Transfer Bank) khusus untuk transaksi barang, jasa, atau reservasi fisik toko.",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = PrimaryBlue
-            )
-
-            if (config.qrisEnabled) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isQrisExpanded) config.qrisLabel else "QRIS disembunyikan",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SlateTextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = { isQrisExpanded = !isQrisExpanded },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("checkout_toggle_qris_visibility_btn")
-                    ) {
-                        Text(
-                            text = if (isQrisExpanded) "Sembunyikan QRIS" else "Tampilkan QRIS",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PrimaryBlue
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = config.qrisEnabled && isQrisExpanded) {
-                if (qrisBitmap != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = PureWhite,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, SlateBorder)
-                        ) {
-                            Image(
-                                bitmap = qrisBitmap.asImageBitmap(),
-                                contentDescription = "QRIS Aktif Toko",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(116.dp)
-                                    .padding(6.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = config.qrisLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = SlateTextPrimary
-                            )
-                            if (config.qrisFeeValue > 0L) {
-                                val feeLabel = if (config.qrisFeeType == "PERCENT") {
-                                    "${config.qrisFeeValue}%"
-                                } else {
-                                    Formatters.rupiah(config.qrisFeeValue)
-                                }
-                                Text(
-                                    text = "Biaya admin: $feeLabel",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = WarningAmber
-                                )
-                            }
-                            Text(
-                                text = config.qrisInstructions,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SlateTextSecondary
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Gambar QRIS belum diunggah. Atur di menu Tambahan → QR Code Pembayaran (QRIS & Bank).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlateTextSecondary
-                    )
-                }
-            }
-
-            if (activeBanks.isNotEmpty()) {
-                HorizontalDivider(color = SlateBorder.copy(alpha = 0.7f))
-                Text(
-                    text = "Rekening Transfer Aktif:",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = SlateTextPrimary
-                )
-                activeBanks.forEach { bank ->
-                    Text(
-                        text = "• ${bank.bankName} ${bank.accountNumber} a.n. ${bank.accountHolder}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlateTextPrimary
-                    )
-                }
-            }
-        }
-    }
-}
-

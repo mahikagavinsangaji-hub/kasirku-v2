@@ -11,7 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -282,698 +285,185 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Profil Owner
+        // 1. Profil Owner (Modular)
         item {
-            SettingsCard(title = "Profil Owner", icon = Icons.Default.Person) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    UserAvatar(fotoUrl = ownerPhotoUrl, name = ownerName, sizeDp = 56)
-                    OutlinedButton(
-                        onClick = {
-                            ownerPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Ubah Foto Profil")
-                    }
-                }
-                OutlinedTextField(
-                    value = ownerName,
-                    onValueChange = { ownerName = it },
-                    label = { Text("Nama Owner") },
-                    placeholder = { Text("Masukkan nama Owner Anda") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_owner_name"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Button(
-                    onClick = { viewModel.updateOwnerProfile(ownerName, ownerPhotoUrl) {} },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_owner"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Simpan Profil Owner")
-                }
-            }
+            OwnerProfileSettingsCard(
+                ownerPhotoUrl = ownerPhotoUrl,
+                ownerName = ownerName,
+                onOwnerNameChange = { ownerName = it },
+                onPickOwnerPhoto = {
+                    ownerPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                onSaveOwnerProfile = { viewModel.updateOwnerProfile(ownerName, ownerPhotoUrl) {} }
+            )
         }
 
-        // 2. Kata Sandi Owner
+        // 2. Kata Sandi Owner (Modular)
         item {
-            SettingsCard(title = "Ubah Kata Sandi Owner", icon = Icons.Default.Lock) {
-                OutlinedTextField(
-                    value = oldPass,
-                    onValueChange = { oldPass = it },
-                    label = { Text("Kata Sandi Lama") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                OutlinedTextField(
-                    value = newPass,
-                    onValueChange = { newPass = it },
-                    label = { Text("Kata Sandi Baru") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Button(
-                    onClick = {
-                        viewModel.changeOwnerPassword(oldPass, newPass) {
-                            oldPass = ""
-                            newPass = ""
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_change_password"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Perbarui Kata Sandi")
+            OwnerPasswordSettingsCard(
+                oldPass = oldPass,
+                newPass = newPass,
+                onOldPassChange = { oldPass = it },
+                onNewPassChange = { newPass = it },
+                onChangePassword = {
+                    viewModel.changeOwnerPassword(oldPass, newPass) {
+                        oldPass = ""
+                        newPass = ""
+                    }
                 }
-            }
+            )
         }
 
-        // 3. Profil Warung / Toko
+        // 3. Profil Warung / Toko (Modular)
         item {
-            SettingsCard(title = "Profil Warung / Toko", icon = Icons.Default.Store) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ProductThumbnail(fotoUrl = logoUrl, name = namaWarung, modifier = Modifier.size(56.dp))
-                    OutlinedButton(
-                        onClick = {
-                            logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Upload Logo Toko")
-                    }
-                }
-                OutlinedTextField(
-                    value = namaWarung,
-                    onValueChange = { namaWarung = it },
-                    label = { Text("Nama Warung / Toko") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_store_name"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                OutlinedTextField(
-                    value = alamat,
-                    onValueChange = { alamat = it },
-                    label = { Text("Alamat Toko") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                OutlinedTextField(
-                    value = noTelp,
-                    onValueChange = {
-                        noTelp = it.filter { ch -> ch.isDigit() || ch == '+' }
-                        storePhoneInlineError = null
-                    },
-                    label = { Text("Nomor Telepon / WhatsApp Toko *") },
-                    supportingText = {
-                        Text(
-                            "1 Email = 1 No HP • Bebas Device. Mengganti nomor HP wajib verifikasi kode OTP dari email Owner.",
-                            color = SlateTextMuted
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_store_phone_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                val activePhoneAlert = storePhoneInlineError
-                if (!activePhoneAlert.isNullOrBlank()) {
-                    Surface(
-                        color = DangerRedContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_phone_mismatch_alert")
-                    ) {
-                        Text(
-                            text = activePhoneAlert,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnDangerRedContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = { showChangePhoneOtpDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_change_phone_otp_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ganti No HP Akun (OTP Email)")
-                }
-                OutlinedTextField(
-                    value = catatanStruk,
-                    onValueChange = { catatanStruk = it },
-                    label = { Text("Catatan Kaki Struk") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
+            StoreProfileSettingsCard(
+                logoUrl = logoUrl,
+                namaWarung = namaWarung,
+                alamat = alamat,
+                noTelp = noTelp,
+                catatanStruk = catatanStruk,
+                storePhoneInlineError = storePhoneInlineError,
+                onPickLogo = {
+                    logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                onNamaWarungChange = { namaWarung = it },
+                onAlamatChange = { alamat = it },
+                onNoTelpChange = {
+                    noTelp = it
+                    storePhoneInlineError = null
+                },
+                onCatatanStrukChange = { catatanStruk = it },
+                onOpenChangePhoneOtp = { showChangePhoneOtpDialog = true },
+                onOpenReceiptPreview = { showReceiptPreview = true },
+                onSaveStore = {
+                    val ownerAcc = currentUser?.takeIf { it.isOwner }
+                        ?: users.firstOrNull { it.isOwner }
+                    val ownerEmail = ownerAcc?.email.orEmpty().trim()
+                    val existingBound628 = PhoneNormalizer.normalize628(ownerAcc?.activeDevicePhone.orEmpty())
+                        .ifBlank { PhoneNormalizer.normalize628(ownerAcc?.noTelepon.orEmpty()) }
+                        .ifBlank { PhoneNormalizer.normalize628(storeSettings.noTelepon) }
+                    val draftNorm628 = if (noTelp.isNotBlank()) PhoneNormalizer.normalize628(noTelp) else ""
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { showReceiptPreview = true },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_preview_receipt"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Preview Struk")
-                    }
-                    Button(
-                        onClick = {
-                            val ownerAcc = currentUser?.takeIf { it.isOwner }
-                                ?: users.firstOrNull { it.isOwner }
-                            val ownerEmail = ownerAcc?.email.orEmpty().trim()
-                            val existingBound628 = PhoneNormalizer.normalize628(ownerAcc?.activeDevicePhone.orEmpty())
-                                .ifBlank { PhoneNormalizer.normalize628(ownerAcc?.noTelepon.orEmpty()) }
-                                .ifBlank { PhoneNormalizer.normalize628(storeSettings.noTelepon) }
-                            val draftNorm628 = if (noTelp.isNotBlank()) PhoneNormalizer.normalize628(noTelp) else ""
-
-                            if (existingBound628.isNotBlank() && draftNorm628 != existingBound628) {
-                                if (draftNorm628.isBlank()) {
-                                    val errMsg = "Format nomor Telepon / WA toko tidak valid. Gunakan 08... atau 628... (10-14 digit)."
-                                    storePhoneInlineError = errMsg
-                                    viewModel.emitMessage(errMsg)
-                                } else if (ownerEmail.isBlank()) {
-                                    val errMsg = "Email Owner belum terdaftar untuk mengirim kode OTP ganti nomor HP."
-                                    storePhoneInlineError = errMsg
-                                    viewModel.emitMessage(errMsg)
-                                } else {
+                    if (existingBound628.isNotBlank() && draftNorm628 != existingBound628) {
+                        if (draftNorm628.isBlank()) {
+                            val errMsg = "Format nomor Telepon / WA toko tidak valid. Gunakan 08... atau 628... (10-14 digit)."
+                            storePhoneInlineError = errMsg
+                            viewModel.emitMessage(errMsg)
+                        } else if (ownerEmail.isBlank()) {
+                            val errMsg = "Email Owner belum terdaftar untuk mengirim kode OTP ganti nomor HP."
+                            storePhoneInlineError = errMsg
+                            viewModel.emitMessage(errMsg)
+                        } else {
+                            storePhoneInlineError = null
+                            viewModel.requestPhoneChangeOtp(
+                                email = ownerEmail,
+                                newPhone = draftNorm628,
+                                reason = "Ganti nomor HP Owner dari Pengaturan Toko",
+                                onOtpSent = { msg ->
                                     storePhoneInlineError = null
-                                    viewModel.requestPhoneChangeOtp(
-                                        email = ownerEmail,
-                                        newPhone = draftNorm628,
-                                        reason = "Ganti nomor HP Owner dari Pengaturan Toko",
-                                        onOtpSent = { msg ->
-                                            storePhoneInlineError = null
-                                            pendingPhoneOtpInput = ""
-                                            pendingPhoneOtpIsError = false
-                                            pendingPhoneOtpStatus = msg
-                                            pendingPhoneChangeTarget = ownerEmail to draftNorm628
-                                        },
-                                        onError = { err ->
-                                            storePhoneInlineError = err
-                                            pendingPhoneOtpIsError = true
-                                            pendingPhoneOtpStatus = err
-                                        }
-                                    )
+                                    pendingPhoneOtpInput = ""
+                                    pendingPhoneOtpIsError = false
+                                    pendingPhoneOtpStatus = msg
+                                    pendingPhoneChangeTarget = ownerEmail to draftNorm628
+                                },
+                                onError = { err ->
+                                    storePhoneInlineError = err
+                                    pendingPhoneOtpIsError = true
+                                    pendingPhoneOtpStatus = err
                                 }
-                            } else {
-                                storePhoneInlineError = null
-                                viewModel.saveStoreProfileSettings(
-                                    namaWarung = namaWarung,
-                                    alamat = alamat,
-                                    noTelepon = noTelp,
-                                    catatanStruk = catatanStruk
-                                )
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_store"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Simpan Toko")
-                    }
-                }
-            }
-        }
-
-        // 4. Pengaturan Struk & Printer Thermal
-        item {
-            SettingsCard(title = "Pengaturan Struk & Printer", icon = Icons.Default.Print) {
-                Text("Modul Printer ESC/POS", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("v1" to "Modul v1 (Teks)", "v2" to "Modul v2 (Grafis)").forEach { (id, label) ->
-                        FilterChip(
-                            selected = printerModul == id,
-                            onClick = { printerModul = id },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlueContainer,
-                                selectedLabelColor = PrimaryBlue
                             )
-                        )
-                    }
-                }
-
-                Text("Tipe Koneksi Printer", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = printerTipe == "Bluetooth",
-                        onClick = { printerTipe = "Bluetooth" },
-                        leadingIcon = { Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Bluetooth") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlueContainer,
-                            selectedLabelColor = PrimaryBlue
-                        )
-                    )
-                    FilterChip(
-                        selected = printerTipe == "Thermal USB",
-                        onClick = { printerTipe = "Thermal USB" },
-                        leadingIcon = { Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text("Thermal USB") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlueContainer,
-                            selectedLabelColor = PrimaryBlue
-                        )
-                    )
-                }
-
-                Text("Ukuran Kertas Struk", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf("58mm", "80mm").forEach { size ->
-                        FilterChip(
-                            selected = kertasUkuran == size,
-                            onClick = { kertasUkuran = size },
-                            label = { Text(size) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlueContainer,
-                                selectedLabelColor = PrimaryBlue
-                            )
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = SlateBorder)
-
-                fun updateReceiptExtra(next: ReceiptExtraSettings) {
-                    receiptExtra = next
-                    LocalPosExtrasStore.saveReceiptExtraSettings(context, next)
-                }
-
-                SwitchRow("Tampilkan Logo Toko di Struk", tampilLogo) { tampilLogo = it }
-                SwitchRow("Tampilkan Alamat di Struk", tampilAlamat) { tampilAlamat = it }
-                SwitchRow("Tampilkan Nomor Telepon di Struk", tampilTelp) { tampilTelp = it }
-                OutlinedTextField(
-                    value = receiptExtra.headerSubtitle,
-                    onValueChange = { updateReceiptExtra(receiptExtra.copy(headerSubtitle = it.take(80))) },
-                    label = { Text("Subjudul / Jam Buka Header Struk (Opsional)") },
-                    placeholder = { Text("Misal: Buka Setiap Hari 08.00 – 22.00") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_receipt_subtitle_input")
-                )
-                SwitchRow("Tampilkan Mode Layanan (Dine-In / Take Away)", receiptExtra.tampilModeLayanan) {
-                    updateReceiptExtra(receiptExtra.copy(tampilModeLayanan = it))
-                }
-                SwitchRow("Tampilkan Nomor WA Pelanggan", receiptExtra.tampilNoWaPelanggan) {
-                    updateReceiptExtra(receiptExtra.copy(tampilNoWaPelanggan = it))
-                }
-                SwitchRow("Tampilkan Catatan Item (Token / Custom)", receiptExtra.tampilCatatanItem) {
-                    updateReceiptExtra(receiptExtra.copy(tampilCatatanItem = it))
-                }
-                SwitchRow("Tampilkan Info Member & Poin Loyalty", receiptExtra.tampilInfoLoyalty) {
-                    updateReceiptExtra(receiptExtra.copy(tampilInfoLoyalty = it))
-                }
-                SwitchRow("Tampilkan Rekening saat Non-Tunai", receiptExtra.tampilInfoNonTunai) {
-                    updateReceiptExtra(receiptExtra.copy(tampilInfoNonTunai = it))
-                }
-                SwitchRow("Tampilkan QR Kode Transaksi di Struk", receiptExtra.tampilQrTransaksi) {
-                    updateReceiptExtra(receiptExtra.copy(tampilQrTransaksi = it))
-                }
-                SwitchRow("Tampilkan Footer Promosi Aplikasi", receiptExtra.tampilFooterPromo) {
-                    updateReceiptExtra(receiptExtra.copy(tampilFooterPromo = it))
-                }
-                Text("Feed Bawah Minimal (Hemat Kertas)", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 1, 2, 3).forEach { lines ->
-                        FilterChip(
-                            selected = receiptExtra.feedLinesMinimal == lines,
-                            onClick = { updateReceiptExtra(receiptExtra.copy(feedLinesMinimal = lines)) },
-                            label = { Text("$lines Baris") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlueContainer,
-                                selectedLabelColor = PrimaryBlue
-                            )
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = SlateBorder)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (printerTipe == "Bluetooth") "Perangkat Bluetooth Terpasang" else "Perangkat Thermal USB",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            if (printerTipe == "Bluetooth" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                btPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.BLUETOOTH_CONNECT,
-                                        Manifest.permission.BLUETOOTH_SCAN
-                                    )
-                                )
-                            } else {
-                                refreshPrinters()
-                            }
                         }
-                    ) { Text("Scan Ulang") }
-                }
-
-                if (devices.isEmpty()) {
-                    Text(
-                        text = if (printerTipe == "Bluetooth")
-                            "Tidak ada perangkat Bluetooth ter-pair (atau izin Bluetooth belum diberikan)."
-                        else "Tidak ada printer Thermal USB yang terhubung.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlateTextMuted
-                    )
-                } else {
-                    devices.forEach { dev ->
-                        val isSelected = selectedPrinterAddr == dev.address
-                        Surface(
-                            color = if (isSelected) PrimaryBlueContainer else SlateBackground,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, if (isSelected) PrimaryBlue else SlateBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedPrinterAddr = dev.address
-                                    selectedPrinterName = dev.name
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(dev.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(dev.address, style = MaterialTheme.typography.bodySmall, color = SlateTextMuted)
-                                }
-                                if (isSelected) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Terpilih", tint = PrimaryBlue)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (selectedPrinterAddr.isNotBlank()) {
-                    Text(
-                        text = "Printer aktif: ${selectedPrinterName.ifBlank { selectedPrinterAddr }} ($selectedPrinterAddr)",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SuccessGreen
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val requiredPerms = EscPosPrinterManager.requiredBluetoothPermissions()
-                            if (printerTipe == "Bluetooth" &&
-                                requiredPerms.isNotEmpty() &&
-                                !EscPosPrinterManager.hasBluetoothConnectPermission(context)
-                            ) {
-                                btPermissionLauncher.launch(requiredPerms)
-                            } else {
-                                viewModel.testPrint(currentDraftSettings)
-                            }
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_test_print"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Tes Print")
-                    }
-                    Button(
-                        onClick = {
-                            LocalPosExtrasStore.saveReceiptExtraSettings(context, receiptExtra)
-                            viewModel.savePrinterSettings(
-                                printerModul = printerModul,
-                                printerTipe = printerTipe,
-                                kertasUkuran = kertasUkuran,
-                                tampilLogo = tampilLogo,
-                                tampilAlamat = tampilAlamat,
-                                tampilTelp = tampilTelp,
-                                printerAddress = selectedPrinterAddr,
-                                printerName = selectedPrinterName
-                            )
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_printer"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
-                    ) {
-                        Text("Simpan Printer")
-                    }
-                }
-            }
-        }
-
-        // 4A2. Bunyi & Pengaturan Scanner QR / Barcode
-        item {
-            SettingsCard(title = "Bunyi & Pengaturan Scanner QR", icon = Icons.Default.QrCodeScanner) {
-                var draftVolume by remember(scannerSettings.beepVolume) {
-                    mutableStateOf(scannerSettings.beepVolume.toFloat())
-                }
-                Text(
-                    text = "Atur suara notifikasi keras saat barcode/QR terdeteksi pada mode Scan Cepat maupun normal.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SlateTextSecondary
-                )
-                SwitchRow("Bunyi Notifikasi Scan (Keras)", scannerSettings.beepSound) { enabled ->
-                    viewModel.saveScannerSettings(scannerSettings.copy(beepSound = enabled))
-                }
-                SwitchRow("Getaran Haptik Saat Terbaca", scannerSettings.vibrateFeedback) { enabled ->
-                    viewModel.saveScannerSettings(scannerSettings.copy(vibrateFeedback = enabled))
-                }
-                SwitchRow("Default Mode Scan Cepat (Beruntun)", scannerSettings.continuousScan) { enabled ->
-                    viewModel.saveScannerSettings(scannerSettings.copy(continuousScan = enabled))
-                }
-                HorizontalDivider(color = SlateBorder)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Volume Bunyi Scan",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = SlateTextPrimary
-                    )
-                    Text(
-                        text = "${draftVolume.toInt()}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = PrimaryBlue
-                    )
-                }
-                Slider(
-                    value = draftVolume,
-                    onValueChange = { draftVolume = it },
-                    onValueChangeFinished = {
-                        viewModel.saveScannerSettings(
-                            scannerSettings.copy(beepVolume = draftVolume.toInt().coerceIn(0, 100))
-                        )
-                    },
-                    valueRange = 0f..100f,
-                    enabled = scannerSettings.beepSound,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_scanner_volume_slider")
-                )
-                Text(
-                    text = "Jenis Bunyi Notifikasi",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = SlateTextSecondary
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScannerBeepTone.entries.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEach { tone ->
-                                FilterChip(
-                                    selected = scannerSettings.beepTone == tone,
-                                    enabled = scannerSettings.beepSound,
-                                    onClick = {
-                                        val updated = scannerSettings.copy(
-                                            beepTone = tone,
-                                            beepVolume = draftVolume.toInt().coerceIn(0, 100)
-                                        )
-                                        viewModel.saveScannerSettings(updated)
-                                        playBarcodeFeedback(context, updated)
-                                    },
-                                    label = { Text(tone.label, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PrimaryBlueContainer,
-                                        selectedLabelColor = PrimaryBlue
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("settings_scanner_tone_${tone.name.lowercase()}")
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val previewSettings = scannerSettings.copy(
-                            beepSound = true,
-                            beepVolume = draftVolume.toInt().coerceIn(0, 100)
-                        )
-                        playBarcodeFeedback(context, previewSettings)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_scanner_test_sound_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Tes Bunyi Scan (${draftVolume.toInt()}%)", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        // 4B. Koneksi WhatsApp (Struk Digital)
-        item {
-            SettingsCard(title = "Koneksi WhatsApp (Struk Digital)", icon = Icons.AutoMirrored.Filled.Chat) {
-                Surface(
-                    color = if (waInstallStatus.isConnected) {
-                        com.example.ui.theme.SuccessGreenContainer
                     } else {
-                        com.example.ui.theme.WarningAmberContainer
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Status: ${waInstallStatus.summaryLabel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (waInstallStatus.isConnected) SuccessGreen else com.example.ui.theme.WarningAmber,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-
-                OutlinedTextField(
-                    value = waStoreNumber,
-                    onValueChange = { waStoreNumber = it.filter { ch -> ch.isDigit() || ch == '+' } },
-                    label = { Text("Nomor WhatsApp Toko / Admin") },
-                    placeholder = { Text("081234567890") },
-                    leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("settings_wa_number_input"),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                Text("Aplikasi WhatsApp Utama", style = MaterialTheme.typography.titleSmall, color = SlateTextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = !waPreferBusiness,
-                        onClick = { waPreferBusiness = false },
-                        label = { Text("WhatsApp") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlueContainer,
-                            selectedLabelColor = PrimaryBlue
+                        storePhoneInlineError = null
+                        viewModel.saveStoreProfileSettings(
+                            namaWarung = namaWarung,
+                            alamat = alamat,
+                            noTelepon = noTelp,
+                            catatanStruk = catatanStruk
                         )
-                    )
-                    FilterChip(
-                        selected = waPreferBusiness,
-                        onClick = { waPreferBusiness = true },
-                        label = { Text("WA Business") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryBlueContainer,
-                            selectedLabelColor = PrimaryBlue
-                        )
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { viewModel.testWhatsAppConnection(waStoreNumber, waPreferBusiness) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_test_wa_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Tes Kirim WA")
-                    }
-                    Button(
-                        onClick = { viewModel.saveWhatsAppConfig(waStoreNumber, waPreferBusiness) },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_wa_button"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
-                    ) {
-                        Text("Hubungkan WA")
                     }
                 }
-            }
+            )
         }
 
-        // 4B-2. Reset Saldo Toko (Pindahan dari Dashboard, khusus Owner)
+        // 4. Pengaturan Struk & Printer Thermal (Modular)
         item {
-            SettingsCard(title = "Reset Saldo Toko", icon = Icons.Default.Warning) {
-                Text(
-                    text = "Menghapus seluruh riwayat transaksi dan arus kas agar saldo toko kembali ke Rp 0. Membutuhkan verifikasi username & sandi Owner.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SlateTextSecondary
-                )
-                OutlinedButton(
-                    onClick = { showResetSaldoDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_reset_saldo_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.5.dp, DangerRed),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed)
-                ) {
-                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Reset Saldo", fontWeight = FontWeight.SemiBold)
+            PrinterAndReceiptSettingsCard(
+                context = context,
+                printerModul = printerModul,
+                printerTipe = printerTipe,
+                kertasUkuran = kertasUkuran,
+                tampilLogo = tampilLogo,
+                tampilAlamat = tampilAlamat,
+                tampilTelp = tampilTelp,
+                receiptExtra = receiptExtra,
+                devices = devices,
+                selectedPrinterAddr = selectedPrinterAddr,
+                selectedPrinterName = selectedPrinterName,
+                onPrinterModulChange = { printerModul = it },
+                onPrinterTipeChange = { printerTipe = it },
+                onKertasUkuranChange = { kertasUkuran = it },
+                onTampilLogoChange = { tampilLogo = it },
+                onTampilAlamatChange = { tampilAlamat = it },
+                onTampilTelpChange = { tampilTelp = it },
+                onReceiptExtraChange = { receiptExtra = it },
+                onSelectDevice = { dev ->
+                    selectedPrinterAddr = dev.address
+                    selectedPrinterName = dev.name
+                },
+                onRequestBtPermissions = { perms -> btPermissionLauncher.launch(perms) },
+                onRefreshPrinters = { refreshPrinters() },
+                onTestPrint = { viewModel.testPrint(currentDraftSettings) },
+                onSavePrinter = {
+                    viewModel.savePrinterSettings(
+                        printerModul = printerModul,
+                        printerTipe = printerTipe,
+                        kertasUkuran = kertasUkuran,
+                        tampilLogo = tampilLogo,
+                        tampilAlamat = tampilAlamat,
+                        tampilTelp = tampilTelp,
+                        printerAddress = selectedPrinterAddr,
+                        printerName = selectedPrinterName
+                    )
                 }
-            }
+            )
         }
 
-        // 4B-3. Reset Akun (Hapus Email, No HP & Seluruh Data via OTP Email)
+        // 4A2. Bunyi & Pengaturan Scanner QR / Barcode (Modular)
+        item {
+            ScannerSettingsCard(
+                context = context,
+                scannerSettings = scannerSettings,
+                onSaveScannerSettings = { viewModel.saveScannerSettings(it) }
+            )
+        }
+
+        // 4A-2. Suara Notifikasi Pesanan Online & Estimasi Waktu Siap (Modular)
+        item {
+            com.example.ui.components.OrderNotificationSettingsCard(
+                onStatusMessage = { msg -> viewModel.emitMessage(msg) }
+            )
+        }
+
+        // 4B. Koneksi WhatsApp (Struk Digital) (Modular)
+        item {
+            WhatsAppSettingsCard(
+                waInstallStatus = waInstallStatus,
+                waStoreNumber = waStoreNumber,
+                waPreferBusiness = waPreferBusiness,
+                onWaStoreNumberChange = { waStoreNumber = it },
+                onWaPreferBusinessChange = { waPreferBusiness = it },
+                onTestWhatsApp = { viewModel.testWhatsAppConnection(waStoreNumber, waPreferBusiness) },
+                onSaveWhatsApp = { viewModel.saveWhatsAppConfig(waStoreNumber, waPreferBusiness) }
+            )
+        }
+
+        // 4B-2. Reset Saldo Toko (Modular)
+        item {
+            ResetSaldoSettingsCard(onOpenResetSaldo = { showResetSaldoDialog = true })
+        }
+
+        // 4B-3. Reset Akun (Modular)
         item {
             val registeredOwnerAcc = remember(currentUser, users) {
                 currentUser?.takeIf { it.isOwner } ?: users.firstOrNull { it.isOwner }
@@ -984,48 +474,11 @@ fun SettingsScreen(
                 .ifBlank { storeSettings.noTelepon }
             val registeredPhoneDisplay = PhoneNormalizer.normalize08OrNull(registeredPhoneRaw)
                 ?: registeredPhoneRaw
-            SettingsCard(title = "Hapus / Reset Akun", icon = Icons.Default.DeleteForever) {
-                Surface(
-                    color = DangerRedContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "Mereset ulang email, nomor HP terikat, akun Owner/Kasir, serta menghapus seluruh data toko secara permanen agar Anda dapat mendaftar ulang dari awal.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnDangerRedContainer
-                        )
-                        Text(
-                            text = "Email terdaftar: ${registeredEmail.ifBlank { "Belum diisi" }}\nNomor HP terikat: ${registeredPhoneDisplay.ifBlank { "Belum diisi" }}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = OnDangerRedContainer
-                        )
-                    }
-                }
-                Text(
-                    text = "Untuk menjaga keamanan akun, proses reset akun mewajibkan verifikasi kode OTP 6 digit yang dikirim ke email terdaftar.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SlateTextSecondary
-                )
-                Button(
-                    onClick = { showResetAccountDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("settings_reset_account_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                ) {
-                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reset Akun (Verifikasi OTP Email)", fontWeight = FontWeight.Bold)
-                }
-            }
+            ResetAccountSettingsCard(
+                registeredEmail = registeredEmail,
+                registeredPhoneDisplay = registeredPhoneDisplay,
+                onOpenResetAccount = { showResetAccountDialog = true }
+            )
         }
 
         // 4C. Server Hosting & Keamanan APK (Server URL/Key dikunci di Mode Pengembang 7x tap)
@@ -1062,88 +515,20 @@ fun SettingsScreen(
             )
         }
 
-        // 4D. Retensi Riwayat Lokal (90-180 Hari)
+        // 4D. Retensi Riwayat Lokal (90-180 Hari) (Modular)
         item {
-            SettingsCard(title = "Retensi Riwayat Lokal (90–180 Hari)", icon = Icons.Default.History) {
-                Text(
-                    text = "Transaksi yang sudah tersinkron ke cloud lebih lama dari batas hari pilihan akan otomatis dibersihkan dari penyimpanan lokal untuk menjaga performa aplikasi. Pesanan Pending/Hutang tetap dipertahankan.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SlateTextSecondary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(90, 120, 150, 180).forEach { days ->
-                        FilterChip(
-                            selected = retentionDays == days,
-                            onClick = { viewModel.saveTransactionRetentionDays(days) },
-                            label = { Text("$days Hari") },
-                            modifier = Modifier.testTag("settings_retention_${days}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryBlueContainer,
-                                selectedLabelColor = PrimaryBlue
-                            )
-                        )
-                    }
-                }
-            }
+            LocalRetentionSettingsCard(
+                retentionDays = retentionDays,
+                onSelectDays = { viewModel.saveTransactionRetentionDays(it) }
+            )
         }
 
-        // 4E. Layar Tetap Menyala
+        // 4E. Layar Tetap Menyala (Modular)
         item {
-            SettingsCard(
-                title = stringResource(R.string.settings_keep_screen_on_title),
-                icon = Icons.Default.PhoneAndroid
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_keep_screen_on_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SlateTextSecondary
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KeepScreenOnMode.entries.forEach { mode ->
-                        val isSelected = keepScreenOnMode == mode
-                        Surface(
-                            onClick = { viewModel.setKeepScreenOnMode(mode) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) PrimaryBlueContainer else SlateBackground,
-                            border = BorderStroke(1.dp, if (isSelected) PrimaryBlue else SlateBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_keep_screen_on_${mode.name.lowercase()}")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = null,
-                                    colors = RadioButtonDefaults.colors(selectedColor = PrimaryBlue)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) PrimaryBlue else SlateTextPrimary
-                                    )
-                                    Text(
-                                        text = mode.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = SlateTextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            KeepScreenOnSettingsCard(
+                keepScreenOnMode = keepScreenOnMode,
+                onSelectMode = { viewModel.setKeepScreenOnMode(it) }
+            )
         }
 
         // 5. Logout dari Akun
@@ -1429,221 +814,24 @@ fun SettingsScreen(
                 .ifBlank { ownerAcc?.noTelepon.orEmpty() }
                 .ifBlank { storeSettings.noTelepon }
         ) ?: ownerAcc?.noTelepon.orEmpty()
-
-        var resetEmailInput by remember(initialOwnerEmail) { mutableStateOf(initialOwnerEmail) }
-        var resetConfirmChecked by remember { mutableStateOf(false) }
-        var resetOtpStep by remember { mutableStateOf(false) }
-        var resetOtpInput by remember { mutableStateOf("") }
-        var resetStatusMessage by remember { mutableStateOf<String?>(null) }
-        var resetStatusIsError by remember { mutableStateOf(false) }
-        var resetIsSubmitting by remember { mutableStateOf(false) }
-
-        AlertDialog(
-            onDismissRequest = { if (!resetIsSubmitting) showResetAccountDialog = false },
-            title = {
-                Text(
-                    text = if (!resetOtpStep) "Reset Akun Permanen" else "Verifikasi OTP Reset Akun",
-                    color = DangerRed,
-                    fontWeight = FontWeight.Bold
+        ResetAccountOtpDialog(
+            initialOwnerEmail = initialOwnerEmail,
+            initialOwnerPhone = initialOwnerPhone,
+            onDismiss = { showResetAccountDialog = false },
+            onRequestOtp = { email, onOtpSent, onError ->
+                viewModel.requestAccountResetOtp(
+                    email = email,
+                    onOtpSent = onOtpSent,
+                    onError = onError
                 )
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        color = DangerRedContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (!resetOtpStep) {
-                                "PERINGATAN: Reset akun akan menghapus akun Owner & Kasir, melepas email (${initialOwnerEmail.ifBlank { "-" }}) dan nomor HP (${initialOwnerPhone.ifBlank { "-" }}), serta menghapus seluruh produk, transaksi, pelanggan, dan data toko secara permanen."
-                            } else {
-                                "Masukkan kode OTP 6 digit yang dikirim ke email ${EmailNormalizer.normalizeStrict(resetEmailInput).ifBlank { resetEmailInput }} untuk mengeksekusi penghapusan permanen akun dan seluruh data."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = OnDangerRedContainer,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-
-                    if (!resetStatusMessage.isNullOrBlank()) {
-                        Surface(
-                            color = if (resetStatusIsError) DangerRedContainer else SuccessGreenContainer,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = resetStatusMessage.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (resetStatusIsError) OnDangerRedContainer else OnSuccessGreenContainer,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    if (!resetOtpStep) {
-                        OutlinedTextField(
-                            value = resetEmailInput,
-                            onValueChange = {
-                                resetEmailInput = it
-                                resetStatusMessage = null
-                            },
-                            label = { Text("Email Akun Terdaftar *") },
-                            placeholder = { Text("nama@email.com") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_reset_account_email_input")
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { resetConfirmChecked = !resetConfirmChecked },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = resetConfirmChecked,
-                                onCheckedChange = { resetConfirmChecked = it },
-                                colors = CheckboxDefaults.colors(checkedColor = DangerRed),
-                                modifier = Modifier.testTag("settings_reset_account_confirm_checkbox")
-                            )
-                            Text(
-                                text = "Saya yakin ingin mereset email, nomor HP, akun, dan menghapus seluruh data toko secara permanen.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SlateTextPrimary
-                            )
-                        }
-                    } else {
-                        RollOtpInfoLinkCard()
-                        OutlinedTextField(
-                            value = resetOtpInput,
-                            onValueChange = { raw ->
-                                resetOtpInput = raw.filter(Char::isDigit).take(6)
-                                resetStatusMessage = null
-                            },
-                            label = { Text("Kode OTP Email (6 Digit) *") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_reset_account_otp_input")
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    resetOtpStep = false
-                                    resetOtpInput = ""
-                                    resetStatusMessage = null
-                                },
-                                enabled = !resetIsSubmitting,
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Text("Ubah Email")
-                            }
-                            TextButton(
-                                onClick = {
-                                    if (resetIsSubmitting) return@TextButton
-                                    resetIsSubmitting = true
-                                    resetStatusMessage = null
-                                    viewModel.requestAccountResetOtp(
-                                        email = resetEmailInput,
-                                        onOtpSent = { msg ->
-                                            resetIsSubmitting = false
-                                            resetStatusIsError = false
-                                            resetStatusMessage = msg
-                                        },
-                                        onError = { err ->
-                                            resetIsSubmitting = false
-                                            resetStatusIsError = true
-                                            resetStatusMessage = err
-                                        }
-                                    )
-                                },
-                                enabled = !resetIsSubmitting,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("settings_reset_account_resend_otp_button")
-                            ) {
-                                Text("Kirim Ulang OTP")
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                if (!resetOtpStep) {
-                    Button(
-                        onClick = {
-                            if (resetIsSubmitting) return@Button
-                            resetIsSubmitting = true
-                            resetStatusMessage = null
-                            viewModel.requestAccountResetOtp(
-                                email = resetEmailInput,
-                                onOtpSent = { msg ->
-                                    resetIsSubmitting = false
-                                    resetOtpStep = true
-                                    resetOtpInput = ""
-                                    resetStatusIsError = false
-                                    resetStatusMessage = msg
-                                },
-                                onError = { err ->
-                                    resetIsSubmitting = false
-                                    resetStatusIsError = true
-                                    resetStatusMessage = err
-                                }
-                            )
-                        },
-                        enabled = resetConfirmChecked && resetEmailInput.isNotBlank() && !resetIsSubmitting,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("settings_reset_account_send_otp_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                    ) {
-                        Text(if (resetIsSubmitting) "Mengirim OTP..." else "Kirim OTP ke Email")
-                    }
-                } else {
-                    Button(
-                        onClick = {
-                            if (resetIsSubmitting) return@Button
-                            resetIsSubmitting = true
-                            resetStatusMessage = null
-                            viewModel.verifyAccountResetOtpAndResetAccount(
-                                email = resetEmailInput,
-                                otpCode = resetOtpInput,
-                                onSuccess = {
-                                    resetIsSubmitting = false
-                                    showResetAccountDialog = false
-                                },
-                                onError = { err ->
-                                    resetIsSubmitting = false
-                                    resetStatusIsError = true
-                                    resetStatusMessage = err
-                                }
-                            )
-                        },
-                        enabled = resetOtpInput.length == 6 && !resetIsSubmitting,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("settings_reset_account_verify_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
-                    ) {
-                        Text(if (resetIsSubmitting) "Mereset Akun..." else "Verifikasi OTP & Hapus")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showResetAccountDialog = false },
-                    enabled = !resetIsSubmitting,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Batal")
-                }
+            onVerifyAndReset = { email, otpCode, onSuccess, onError ->
+                viewModel.verifyAccountResetOtpAndResetAccount(
+                    email = email,
+                    otpCode = otpCode,
+                    onSuccess = onSuccess,
+                    onError = onError
+                )
             }
         )
     }
@@ -1675,40 +863,4 @@ fun SettingsScreen(
     }
 }
 
-@Composable
-private fun SettingsCard(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    content: @Composable () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
-        border = BorderStroke(1.dp, SlateBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = PrimaryBlue)
-                Spacer(Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, color = SlateTextPrimary)
-            }
-            content()
-        }
-    }
-}
 
-@Composable
-private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = SlateTextPrimary, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}

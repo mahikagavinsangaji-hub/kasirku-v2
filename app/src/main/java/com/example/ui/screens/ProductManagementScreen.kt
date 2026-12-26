@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -156,6 +157,7 @@ fun ProductManagementScreen(
     var showTemplatePicker by remember { mutableStateOf(false) }
     var selectedTemplate by remember { mutableStateOf<BusinessCategoryTemplate?>(null) }
     var variantsVersion by remember { mutableStateOf(0) }
+    val variantSyncScope = androidx.compose.runtime.rememberCoroutineScope()
     val allVariantsMap = remember(variantsVersion, products) {
         LocalPosExtrasStore.getAllProductVariants(context)
     }
@@ -714,6 +716,11 @@ fun ProductManagementScreen(
                     onSavedProductId = { savedId ->
                         LocalPosExtrasStore.saveProductVariants(context, savedId, variantGroups)
                         variantsVersion += 1
+                        val appCtx = context.applicationContext
+                        com.example.sync.PendingWebSyncStore.enqueueProductVariants(appCtx, savedId, jual)
+                        variantSyncScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            com.example.sync.PendingWebSyncStore.flushPending(appCtx)
+                        }
                     }
                 ) {
                     showManualForm = false

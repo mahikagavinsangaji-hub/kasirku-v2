@@ -36,6 +36,21 @@ data class RemoteNotificationEvent(
     val createdAtMs: Long
 )
 
+data class RemotePaymentMethod(
+    val id: String,
+    val methodType: String,
+    val label: String,
+    val bankName: String,
+    val accountNumber: String,
+    val accountHolder: String,
+    val qrisImageUrl: String,
+    val feeType: String,
+    val feeValue: Long,
+    val instructions: String,
+    val isActive: Boolean,
+    val sortOrder: Int
+)
+
 /**
  * Klien HTTP khusus endpoint /v2/... pada backend hosting Kasir KU.
  * Tidak mengganggu jalur /api -> /v1/ yang dipakai APK lama.
@@ -349,6 +364,208 @@ object V2ApiClient {
         }
         return executeJson(
             requestBuilder(v2Url(baseUrl, "/reservations/$reservationId/check-in"), authToken, clientKey)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+        )
+    }
+
+    suspend fun upsertPaymentMethod(
+        baseUrl: String,
+        authToken: String,
+        id: String,
+        methodType: String, // QRIS | BANK_TRANSFER
+        label: String,
+        bankName: String = "",
+        accountNumber: String = "",
+        accountHolder: String = "",
+        qrisImageUrl: String = "",
+        feeType: String = "NOMINAL",
+        feeValue: Long = 0L,
+        instructions: String = "",
+        isActive: Boolean = true,
+        sortOrder: Int = 0,
+        clientKey: String = ""
+    ): JSONObject {
+        val payload = JSONObject().apply {
+            put("id", id)
+            put("method_type", methodType)
+            put("label", label)
+            put("bank_name", bankName)
+            put("account_number", accountNumber)
+            put("account_holder", accountHolder)
+            put("qris_image_url", qrisImageUrl)
+            put("fee_type", feeType)
+            put("fee_value", feeValue.coerceAtLeast(0L))
+            put("instructions", instructions)
+            put("is_active", if (isActive) 1 else 0)
+            put("sort_order", sortOrder)
+        }
+        return executeJson(
+            requestBuilder(v2Url(baseUrl, "/payment-methods"), authToken, clientKey)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+        )
+    }
+
+    suspend fun fetchPaymentMethods(
+        baseUrl: String,
+        authToken: String,
+        clientKey: String = ""
+    ): List<RemotePaymentMethod> {
+        val json = executeJson(
+            requestBuilder(v2Url(baseUrl, "/payment-methods"), authToken, clientKey)
+                .get()
+                .build()
+        )
+        val arr = json.optJSONArray("payment_methods") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                add(
+                    RemotePaymentMethod(
+                        id = o.optString("id"),
+                        methodType = o.optString("method_type").uppercase(),
+                        label = o.optString("label"),
+                        bankName = o.optString("bank_name"),
+                        accountNumber = o.optString("account_number"),
+                        accountHolder = o.optString("account_holder"),
+                        qrisImageUrl = o.optString("qris_image_url"),
+                        feeType = o.optString("fee_type", "NOMINAL").ifBlank { "NOMINAL" },
+                        feeValue = o.optLong("fee_value", 0L),
+                        instructions = o.optString("instructions"),
+                        isActive = o.optInt("is_active", 1) == 1 || o.optBoolean("is_active", false),
+                        sortOrder = o.optInt("sort_order", 0)
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun upsertVariant(
+        baseUrl: String,
+        authToken: String,
+        id: String,
+        productId: String,
+        variantName: String,
+        hargaJual: Long,
+        hargaBeli: Long = 0L,
+        isActive: Boolean = true,
+        isUnlimited: Boolean = true,
+        attributes: JSONObject? = null,
+        clientKey: String = ""
+    ): JSONObject {
+        val payload = JSONObject().apply {
+            put("id", id)
+            put("product_id", productId)
+            put("variant_name", variantName)
+            put("harga_jual", hargaJual.coerceAtLeast(0L))
+            put("harga_beli", hargaBeli.coerceAtLeast(0L))
+            put("stok", 0)
+            put("is_unlimited", if (isUnlimited) 1 else 0)
+            put("is_active", if (isActive) 1 else 0)
+            if (attributes != null) {
+                put("attributes", attributes)
+            }
+        }
+        return executeJson(
+            requestBuilder(v2Url(baseUrl, "/variants"), authToken, clientKey)
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+        )
+    }
+
+    suspend fun syncProductVariantGroups(
+        baseUrl: String,
+        authToken: String,
+        productId: String,
+        basePrice: Long,
+        groups: List<com.example.data.local.ProductVariantGroup>,
+        clientKey: String = ""
+    ): Boolean {
+        if (authToken.isBlank() || productId.isBlank()) return false
+        var allOk = true
+        val existingArr = runCatching {
+            val json = executeJson(
+                requestBuilder(
+                    v2Url(baseUrl, "/variants?product_id=${URLEncoder.encode(productId, "UTF-8")}"),
+                    authToken,
+                    clientKey
+                ).get().build()
+            )
+            json.optJSONArray("variants") ?: JSONArray()
+        }.getOrElse {
+            allOk = false
+            JSONArray()
+        }
+
+        val desiredIds = mutableSetOf<String>()
+        for (group in groups) {
+            for (opt in group.options) {
+                val safeId = ("v_${productId}_${group.id}_${opt.id}")
+                    .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                    .take(60)
+                desiredIds.add(safeId)
+                val label = "${group.name}: ${opt.label}".take(140)
+                val attrs = JSONObject().apply {
+                    put("group_id", group.id)
+                    put("group_name", group.name)
+                    put("option_label", opt.label)
+                    put("extra_price", opt.extraPrice.coerceAtLeast(0L))
+                    put("is_required", group.isRequired)
+                    put("allow_multiple", group.allowMultiple)
+                }
+                val ok = runCatching {
+                    upsertVariant(
+                        baseUrl = baseUrl,
+                        authToken = authToken,
+                        id = safeId,
+                        productId = productId,
+                        variantName = label,
+                        hargaJual = (basePrice + opt.extraPrice).coerceAtLeast(0L),
+                        isActive = true,
+                        isUnlimited = true,
+                        attributes = attrs,
+                        clientKey = clientKey
+                    )
+                }.isSuccess
+                if (!ok) allOk = false
+            }
+        }
+        // Nonaktifkan varian lama yang sudah dihapus penjual
+        for (i in 0 until existingArr.length()) {
+            val obj = existingArr.optJSONObject(i) ?: continue
+            val vid = obj.optString("id")
+            if (vid.isNotBlank() && vid !in desiredIds && obj.optInt("is_active", 1) == 1) {
+                val ok = runCatching {
+                    upsertVariant(
+                        baseUrl = baseUrl,
+                        authToken = authToken,
+                        id = vid,
+                        productId = productId,
+                        variantName = obj.optString("variant_name").ifBlank { "Varian" },
+                        hargaJual = obj.optLong("harga_jual", basePrice),
+                        isActive = false,
+                        isUnlimited = true,
+                        clientKey = clientKey
+                    )
+                }.isSuccess
+                if (!ok) allOk = false
+            }
+        }
+        return allOk
+    }
+
+    suspend fun saveStoreWebMeta(
+        baseUrl: String,
+        authToken: String,
+        prepMinutes: Int,
+        clientKey: String = ""
+    ): JSONObject {
+        val payload = JSONObject().apply {
+            put("prep_minutes", prepMinutes.coerceIn(5, 120))
+        }
+        return executeJson(
+            requestBuilder(v2Url(baseUrl, "/web-meta"), authToken, clientKey)
                 .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
         )

@@ -172,7 +172,8 @@ fun PendingOrdersScreen(
                 onClearFocus = onClearFocus,
                 onFeedback = { msg -> viewModel.emitMessage(msg) },
                 onOrderCompleted = { completed ->
-                    viewModel.recordCompletedOnlineOrder(completed) {
+                    viewModel.recordCompletedOnlineOrder(completed) { savedRecord ->
+                        receiptToShow = savedRecord
                         viewModel.emitMessage("Pesanan ${completed.queueCode.ifBlank { completed.id.takeLast(5) }} selesai & masuk Riwayat Transaksi.")
                     }
                 }

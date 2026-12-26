@@ -72,10 +72,11 @@ function kasirku_v2_create_order(
             'SELECT id, nama_produk, harga_jual, stok FROM products WHERE store_id = ? AND id = ? LIMIT 1 FOR UPDATE'
         );
         $varStmt = $pdo->prepare(
-            'SELECT id, variant_name, harga_jual, stok, is_unlimited, is_active FROM product_variants WHERE store_id = ? AND id = ? AND product_id = ? LIMIT 1 FOR UPDATE'
+            'SELECT id, variant_name, attributes_json, harga_jual, stok, is_unlimited, is_active FROM product_variants WHERE store_id = ? AND id = ? AND product_id = ? LIMIT 1 FOR UPDATE'
         );
 
         $computedItems = [];
+        $decrementedAddons = [];
         $subtotal = 0;
 
         foreach ($rawItems as $rawItem) {
@@ -84,6 +85,7 @@ function kasirku_v2_create_order(
             }
             $productId = trim((string)($rawItem['product_id'] ?? ''));
             $variantId = trim((string)($rawItem['variant_id'] ?? ''));
+            $rawAddons = is_array($rawItem['addon_variant_ids'] ?? null) ? $rawItem['addon_variant_ids'] : [];
             $qty = max(1, min(999, (int)($rawItem['qty'] ?? 1)));
             $itemNote = substr(trim((string)($rawItem['item_note'] ?? '')), 0, 255);
 
@@ -99,9 +101,10 @@ function kasirku_v2_create_order(
                 kasirku_error('Produk tidak ditemukan di katalog toko.', 404, 'PRODUCT_NOT_FOUND');
             }
 
-            $unitPrice = (int)$prod['harga_jual'];
+            $baseProdPrice = (int)$prod['harga_jual'];
+            $unitPrice = $baseProdPrice;
             $itemName = (string)$prod['nama_produk'];
-            $variantLabel = '';
+            $variantLabels = [];
 
             if ($variantId !== '') {
                 $varStmt->execute([$storeId, $variantId, $productId]);
@@ -111,16 +114,57 @@ function kasirku_v2_create_order(
                     kasirku_error('Varian produk tidak ditemukan atau nonaktif.', 404, 'VARIANT_NOT_FOUND');
                 }
                 $unitPrice = (int)$variant['harga_jual'];
-                $variantLabel = (string)$variant['variant_name'];
+                $primaryLabel = (string)$variant['variant_name'];
+                $variantLabels[] = $primaryLabel;
                 $isUnlimited = ((int)$variant['is_unlimited']) === 1;
                 if (!$isUnlimited) {
                     $avail = (int)$variant['stok'];
                     if ($avail < $qty) {
                         $pdo->rollBack();
-                        kasirku_error("Stok varian '{$itemName} - {$variantLabel}' tidak mencukupi (sisa {$avail}).", 409, 'OUT_OF_STOCK');
+                        kasirku_error("Stok varian '{$itemName} - {$primaryLabel}' tidak mencukupi (sisa {$avail}).", 409, 'OUT_OF_STOCK');
                     }
                     $dec = $pdo->prepare('UPDATE product_variants SET stok = stok - ?, updated_at_ms = ? WHERE store_id = ? AND id = ?');
                     $dec->execute([$qty, $nowMs, $storeId, $variantId]);
+                }
+
+                // Multi-grup varian / topping tambahan (maks 20 opsi unik per item)
+                $seenAddons = [$variantId => true];
+                $addonCount = 0;
+                foreach ($rawAddons as $rawAddonId) {
+                    if ($addonCount >= 20) {
+                        break;
+                    }
+                    $addonId = trim((string)$rawAddonId);
+                    if ($addonId === '' || isset($seenAddons[$addonId])) {
+                        continue;
+                    }
+                    $seenAddons[$addonId] = true;
+                    $varStmt->execute([$storeId, $addonId, $productId]);
+                    $addonVar = $varStmt->fetch(PDO::FETCH_ASSOC);
+                    if (!$addonVar || ((int)$addonVar['is_active']) !== 1) {
+                        $pdo->rollBack();
+                        kasirku_error('Salah satu varian/topping tambahan tidak ditemukan atau nonaktif.', 404, 'VARIANT_NOT_FOUND');
+                    }
+                    $addonLabel = (string)$addonVar['variant_name'];
+                    $attrs = json_decode((string)($addonVar['attributes_json'] ?? '{}'), true);
+                    if (is_array($attrs) && isset($attrs['extra_price']) && is_numeric($attrs['extra_price'])) {
+                        $extraDelta = max(0, (int)$attrs['extra_price']);
+                    } else {
+                        $extraDelta = max(0, ((int)$addonVar['harga_jual']) - $baseProdPrice);
+                    }
+                    $unitPrice += $extraDelta;
+                    $variantLabels[] = $addonLabel;
+                    if (((int)$addonVar['is_unlimited']) !== 1) {
+                        $avail = (int)$addonVar['stok'];
+                        if ($avail < $qty) {
+                            $pdo->rollBack();
+                            kasirku_error("Stok varian '{$itemName} - {$addonLabel}' tidak mencukupi (sisa {$avail}).", 409, 'OUT_OF_STOCK');
+                        }
+                        $dec = $pdo->prepare('UPDATE product_variants SET stok = stok - ?, updated_at_ms = ? WHERE store_id = ? AND id = ?');
+                        $dec->execute([$qty, $nowMs, $storeId, $addonId]);
+                        $decrementedAddons[] = ['variant_id' => $addonId, 'qty' => $qty];
+                    }
+                    $addonCount++;
                 }
             } else {
                 $avail = (int)$prod['stok'];
@@ -134,6 +178,13 @@ function kasirku_v2_create_order(
                     $dec = $pdo->prepare('UPDATE products SET stok = stok - ?, updated_at_ms = ? WHERE store_id = ? AND id = ?');
                     $dec->execute([$qty, $nowMs, $storeId, $productId]);
                 }
+            }
+
+            $variantLabel = implode(', ', $variantLabels);
+            if (function_exists('mb_substr')) {
+                $variantLabel = mb_substr($variantLabel, 0, 250, 'UTF-8');
+            } else {
+                $variantLabel = substr($variantLabel, 0, 250);
             }
 
             $lineTotal = $unitPrice * $qty;
@@ -154,6 +205,9 @@ function kasirku_v2_create_order(
         if (count($computedItems) === 0) {
             $pdo->rollBack();
             kasirku_error('Item pesanan tidak valid.', 422, 'EMPTY_ITEMS');
+        }
+        if (count($decrementedAddons) > 0) {
+            kasirku_v2_save_order_addons($orderId, $decrementedAddons);
         }
 
         // Ambil setting biaya layanan & pajak dari store_settings
@@ -557,7 +611,7 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
     // =========================================================================
     $v2AuthPrefixes = [
         '/orders', '/notifications/', '/tables', '/payment-methods',
-        '/variants', '/reservations', '/fcm/', '/feature-flags', '/audit-logs',
+        '/variants', '/reservations', '/fcm/', '/feature-flags', '/audit-logs', '/web-meta',
     ];
     $matchesV2Auth = false;
     foreach ($v2AuthPrefixes as $prefix) {
@@ -577,6 +631,7 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
 
     // --- 1. Menu Pesanan Terpadu (FIFO queue_seq ASC) ---
     if ($method === 'GET' && $route === '/orders') {
+        kasirku_v2_expire_unpaid_orders($pdo, $storeId);
         $queueDate = trim((string)($_GET['date'] ?? date('Y-m-d')));
         $statusFilter = strtoupper(trim((string)($_GET['status'] ?? '')));
         $search = trim((string)($_GET['q'] ?? ''));
@@ -622,10 +677,15 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
             foreach ($orders as &$ordRow) {
                 $oid = (string)($ordRow['id'] ?? '');
                 $ordRow['items'] = $itemsByOrder[$oid] ?? [];
+                $ordStatus = (string)($ordRow['order_status'] ?? '');
+                $ordPay = strtoupper((string)($ordRow['payment_method'] ?? 'TUNAI'));
+                $ordRow['payment_deadline_ms'] = ($ordStatus === 'MENUNGGU_UPLOAD_BUKTI' && $ordPay !== 'TUNAI' && (int)($ordRow['updated_at_ms'] ?? 0) > 0)
+                    ? ((int)$ordRow['updated_at_ms'] + KASIRKU_V2_PAYMENT_TIMEOUT_MS)
+                    : 0;
             }
             unset($ordRow);
         }
-        kasirku_json_response(['ok' => true, 'date' => $queueDate, 'orders' => $orders]);
+        kasirku_json_response(['ok' => true, 'date' => $queueDate, 'server_now_ms' => kasirku_now_ms(), 'orders' => $orders]);
     }
 
     if ($method === 'POST' && $route === '/orders') {
@@ -842,6 +902,7 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
                             ->execute([(int)$it['qty'], $nowMs, $storeId, (string)$it['product_id']]);
                     }
                 }
+                kasirku_v2_restore_order_addons($pdo, $storeId, $orderId, $nowMs);
             }
             $pdo->prepare(
                 "UPDATE orders SET is_deleted = 1, order_status = 'DIBATALKAN', deleted_reason = ?, updated_at_ms = ?, version = version + 1
@@ -979,8 +1040,8 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
         $qrisUrl = trim((string)($body['qris_image_url'] ?? ''));
         if ($qrisUrl !== '') {
             $parsedScheme = strtolower((string)parse_url($qrisUrl, PHP_URL_SCHEME));
-            if (!in_array($parsedScheme, ['http', 'https'], true)) {
-                kasirku_error('URL gambar QRIS harus menggunakan skema http:// atau https://.', 422, 'INVALID_QRIS_URL');
+            if ($parsedScheme !== 'https') {
+                kasirku_error('URL gambar QRIS wajib menggunakan skema https://.', 422, 'INVALID_QRIS_URL');
             }
         }
         $nowMs = kasirku_now_ms();
@@ -1207,6 +1268,20 @@ function kasirku_v2_dispatch_routes(PDO $pdo, array $config, string $method, str
         );
         $stmt->execute([$storeId]);
         kasirku_json_response(['ok' => true, 'logs' => $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []]);
+    }
+
+    if ($method === 'GET' && $route === '/web-meta') {
+        kasirku_json_response(['ok' => true, 'meta' => kasirku_v2_get_web_meta($storeId)]);
+    }
+
+    if ($method === 'POST' && $route === '/web-meta') {
+        kasirku_require_admin($authUser);
+        $prepMinutes = max(5, min(120, (int)($body['prep_minutes'] ?? 15)));
+        $ok = kasirku_v2_save_web_meta($storeId, ['prep_minutes' => $prepMinutes]);
+        if (!$ok) {
+            kasirku_error('Gagal menyimpan pengaturan estimasi waktu siap.', 500, 'WEB_META_SAVE_FAILED');
+        }
+        kasirku_json_response(['ok' => true, 'prep_minutes' => $prepMinutes]);
     }
 
     return false;

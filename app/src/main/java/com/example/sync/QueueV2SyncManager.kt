@@ -69,6 +69,9 @@ object QueueV2SyncManager {
                         if (hadEvents || _v2Available.value != true) {
                             syncOrdersNow(appContext)
                         }
+                        if (PendingWebSyncStore.hasPending(appContext)) {
+                            PendingWebSyncStore.flushPending(appContext)
+                        }
                         true
                     } else {
                         true
@@ -206,6 +209,9 @@ object QueueV2SyncManager {
             )
             KasirDatabase.getInstance(appContext).queueV2Dao().upsertQueueOrders(orders)
             OrderNotificationHelper.refreshUnreadFromDb(appContext)
+            if (PendingWebSyncStore.hasPending(appContext)) {
+                PendingWebSyncStore.flushPending(appContext)
+            }
             _v2Available.value = true
             _lastSyncMessage.value = "Sinkron (${orders.size} tiket hari ini)"
             Result.success(orders)

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
@@ -36,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +68,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.BankAccountOption
 import com.example.data.local.LocalPosExtrasStore
+import com.example.data.local.SessionPreferences
 import com.example.data.local.StorePaymentQrConfig
+import com.example.data.remote.PrivateApiClient
+import com.example.data.remote.V2ApiClient
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PrimaryBlueContainer
@@ -107,6 +114,146 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
         }
     }
 
+    val prefs = remember(context) { SessionPreferences(context) }
+    var isPulling by remember { mutableStateOf(false) }
+    var serverSyncStatus by remember { mutableStateOf("") }
+
+    suspend fun pullPaymentMethodsFromServer(showFeedback: Boolean = false) {
+        val token = prefs.getAuthToken()
+        if (token.isBlank()) {
+            serverSyncStatus = "Mode lokal — login server untuk sinkronisasi QRIS & rekening antar perangkat."
+            return
+        }
+        isPulling = true
+        runCatching {
+            V2ApiClient.fetchPaymentMethods(
+                baseUrl = prefs.getApiBaseUrl(),
+                authToken = token,
+                clientKey = prefs.getApiClientKey()
+            )
+        }.onSuccess { methods ->
+            if (methods.isEmpty()) {
+                serverSyncStatus = "Terhubung ke server — belum ada QRIS/rekening tersimpan di hosting."
+            } else {
+                val remoteQris = methods.firstOrNull { it.methodType == "QRIS" }
+                val remoteBanks = methods
+                    .filter { it.methodType == "BANK_TRANSFER" && it.isActive }
+                    .sortedBy { it.sortOrder }
+                    .map {
+                        BankAccountOption(
+                            id = it.id,
+                            bankName = it.bankName,
+                            accountNumber = it.accountNumber,
+                            accountHolder = it.accountHolder,
+                            instructions = it.instructions,
+                            isActive = it.isActive
+                        )
+                    }
+                val merged = config.copy(
+                    qrisEnabled = remoteQris?.isActive ?: config.qrisEnabled,
+                    qrisLabel = remoteQris?.label?.ifBlank { config.qrisLabel } ?: config.qrisLabel,
+                    qrisImageUrl = remoteQris?.qrisImageUrl?.ifBlank { config.qrisImageUrl } ?: config.qrisImageUrl,
+                    qrisFeeType = remoteQris?.feeType ?: config.qrisFeeType,
+                    qrisFeeValue = remoteQris?.feeValue ?: config.qrisFeeValue,
+                    qrisInstructions = remoteQris?.instructions?.ifBlank { config.qrisInstructions } ?: config.qrisInstructions,
+                    bankAccounts = if (remoteBanks.isNotEmpty()) remoteBanks else config.bankAccounts
+                )
+                config = merged
+                qrisLabel = merged.qrisLabel
+                qrisFeeType = merged.qrisFeeType
+                qrisFeeText = if (merged.qrisFeeValue > 0L) merged.qrisFeeValue.toString() else ""
+                qrisInstructions = merged.qrisInstructions
+                LocalPosExtrasStore.savePaymentQrConfig(context, merged)
+                serverSyncStatus = "Tersinkron dari server (${methods.count { it.isActive }} metode aktif)."
+                if (showFeedback) {
+                    viewModel.emitMessage("Pengaturan QRIS & rekening berhasil ditarik dari server.")
+                }
+            }
+        }.onFailure { err ->
+            serverSyncStatus = "Gagal menarik dari server: ${err.message ?: "cek koneksi"}."
+            if (showFeedback) {
+                viewModel.emitMessage(serverSyncStatus)
+            }
+        }
+        isPulling = false
+    }
+
+    LaunchedEffect(Unit) {
+        pullPaymentMethodsFromServer(showFeedback = false)
+    }
+
+    suspend fun syncQrisToServer(cfg: StorePaymentQrConfig, silent: Boolean = false): Result<Unit> {
+        val token = prefs.getAuthToken()
+        if (token.isBlank()) {
+            return Result.failure(IllegalStateException("Belum login server — tersimpan lokal."))
+        }
+        val baseUrl = prefs.getApiBaseUrl()
+        val clientKey = prefs.getApiClientKey()
+        var remoteUrl = cfg.qrisImageUrl
+        val localFile = cfg.qrisImagePath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }
+        if (remoteUrl.isBlank() && localFile != null) {
+            val ext = localFile.extension.lowercase().ifBlank { "jpg" }
+            val mime = when (ext) {
+                "webp" -> "image/webp"
+                "png" -> "image/png"
+                else -> "image/jpeg"
+            }
+            remoteUrl = PrivateApiClient.uploadImage(
+                baseUrl = baseUrl,
+                authToken = token,
+                clientKey = clientKey,
+                fileName = "qris_toko.$ext",
+                jpegBytes = localFile.readBytes(),
+                mimeType = mime
+            )
+            val savedWithUrl = cfg.copy(qrisImageUrl = remoteUrl)
+            config = savedWithUrl
+            LocalPosExtrasStore.savePaymentQrConfig(context, savedWithUrl)
+        }
+        return runCatching {
+            V2ApiClient.upsertPaymentMethod(
+                baseUrl = baseUrl,
+                authToken = token,
+                id = "qris_primary",
+                methodType = "QRIS",
+                label = cfg.qrisLabel.ifBlank { "QRIS Toko" },
+                qrisImageUrl = remoteUrl,
+                feeType = cfg.qrisFeeType,
+                feeValue = cfg.qrisFeeValue,
+                instructions = cfg.qrisInstructions,
+                isActive = cfg.qrisEnabled,
+                sortOrder = 0,
+                clientKey = clientKey
+            )
+            Unit
+        }.onFailure { err ->
+            if (!silent) {
+                viewModel.emitMessage("Tersimpan lokal, gagal sinkron Menu Web: ${err.message ?: "cek koneksi"}")
+            }
+        }
+    }
+
+    suspend fun syncBankToServer(bank: BankAccountOption, sortOrder: Int) {
+        val token = prefs.getAuthToken()
+        if (token.isBlank()) return
+        runCatching {
+            V2ApiClient.upsertPaymentMethod(
+                baseUrl = prefs.getApiBaseUrl(),
+                authToken = token,
+                id = bank.id,
+                methodType = "BANK_TRANSFER",
+                label = "${bank.bankName} • ${bank.accountNumber}",
+                bankName = bank.bankName,
+                accountNumber = bank.accountNumber,
+                accountHolder = bank.accountHolder,
+                instructions = bank.instructions,
+                isActive = bank.isActive,
+                sortOrder = sortOrder,
+                clientKey = prefs.getApiClientKey()
+            )
+        }
+    }
+
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -116,10 +263,37 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                     val compressed = ProofImageCompressor.compressFromUri(context, uri)
                     val ext = if (compressed.mimeType == "image/webp") "webp" else "jpg"
                     val savedPath = LocalPosExtrasStore.saveActiveQrisBytes(context, compressed.bytes, ext)
-                    val updated = config.copy(qrisImagePath = savedPath, qrisEnabled = true)
+                    var updated = config.copy(qrisImagePath = savedPath, qrisImageUrl = "", qrisEnabled = true)
                     config = updated
                     LocalPosExtrasStore.savePaymentQrConfig(context, updated)
-                    viewModel.emitMessage("Gambar QRIS toko berhasil diunggah (${compressed.bytes.size / 1024} KB).")
+                    val token = prefs.getAuthToken()
+                    if (token.isNotBlank()) {
+                        val uploadedUrl = runCatching {
+                            PrivateApiClient.uploadImage(
+                                baseUrl = prefs.getApiBaseUrl(),
+                                authToken = token,
+                                clientKey = prefs.getApiClientKey(),
+                                fileName = "qris_toko.$ext",
+                                jpegBytes = compressed.bytes,
+                                mimeType = compressed.mimeType
+                            )
+                        }.getOrNull().orEmpty()
+                        if (uploadedUrl.isNotBlank()) {
+                            updated = updated.copy(qrisImageUrl = uploadedUrl)
+                            config = updated
+                            LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                            val syncRes = syncQrisToServer(updated, silent = true)
+                            if (syncRes.isSuccess) {
+                                viewModel.emitMessage("QRIS berhasil diunggah (${compressed.bytes.size / 1024} KB) & langsung aktif di Menu Web.")
+                            } else {
+                                viewModel.emitMessage("QRIS diunggah (${compressed.bytes.size / 1024} KB), gagal sinkron konfigurasi Menu Web.")
+                            }
+                        } else {
+                            viewModel.emitMessage("QRIS tersimpan lokal (${compressed.bytes.size / 1024} KB), gagal unggah ke server Menu Web.")
+                        }
+                    } else {
+                        viewModel.emitMessage("Gambar QRIS tersimpan lokal (${compressed.bytes.size / 1024} KB). Login server agar tampil di Menu Web.")
+                    }
                 }.onFailure { err ->
                     viewModel.emitMessage(err.message ?: "Gagal memproses gambar QRIS.")
                 }
@@ -151,6 +325,38 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
             )
         }
 
+        // Bar status sinkronisasi dua arah dengan server hosting
+        Surface(
+            color = PureWhite,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, SlateBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = serverSyncStatus.ifBlank { "Menyiapkan sinkronisasi server..." },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SlateTextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { scope.launch { pullPaymentMethodsFromServer(showFeedback = true) } },
+                    enabled = !isPulling,
+                    modifier = Modifier.testTag("payment_qris_pull_sync_btn")
+                ) {
+                    if (isPulling) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Tarik Pengaturan dari Server", tint = PrimaryBlue)
+                    }
+                }
+            }
+        }
+
         // Card 1: QRIS Toko
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -178,6 +384,7 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                             val updated = config.copy(qrisEnabled = enabled)
                             config = updated
                             LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                            scope.launch { syncQrisToServer(updated, silent = true) }
                         },
                         modifier = Modifier.testTag("payment_qris_active_switch")
                     )
@@ -229,6 +436,15 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                                 .fillMaxSize()
                                 .padding(10.dp)
                         )
+                    } else if (config.qrisImageUrl.startsWith("https://", ignoreCase = true)) {
+                        AsyncImage(
+                            model = config.qrisImageUrl,
+                            contentDescription = "Preview QRIS Toko dari Server",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(10.dp)
+                        )
                     } else {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -272,9 +488,10 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                         OutlinedButton(
                             onClick = {
                                 LocalPosExtrasStore.clearActiveQrisFile(context)
-                                val updated = config.copy(qrisImagePath = "")
+                                val updated = config.copy(qrisImagePath = "", qrisImageUrl = "")
                                 config = updated
                                 LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                                scope.launch { syncQrisToServer(updated, silent = true) }
                                 viewModel.emitMessage("Gambar QRIS dihapus.")
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -342,7 +559,14 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                         )
                         config = updated
                         LocalPosExtrasStore.savePaymentQrConfig(context, updated)
-                        viewModel.emitMessage("Pengaturan QRIS & Pembayaran berhasil disimpan.")
+                        scope.launch {
+                            val res = syncQrisToServer(updated, silent = true)
+                            if (res.isSuccess) {
+                                viewModel.emitMessage("Pengaturan QRIS disimpan & tersinkron ke Menu Web.")
+                            } else {
+                                viewModel.emitMessage("Pengaturan QRIS tersimpan lokal (${res.exceptionOrNull()?.message ?: "offline"}). ")
+                            }
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                     shape = RoundedCornerShape(12.dp),
@@ -422,12 +646,14 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                             Switch(
                                 checked = bank.isActive,
                                 onCheckedChange = { checked ->
+                                    val updatedBank = bank.copy(isActive = checked)
                                     val next = config.bankAccounts.map {
-                                        if (it.id == bank.id) it.copy(isActive = checked) else it
+                                        if (it.id == bank.id) updatedBank else it
                                     }
                                     val updated = config.copy(bankAccounts = next)
                                     config = updated
                                     LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                                    scope.launch { syncBankToServer(updatedBank, idx + 1) }
                                 }
                             )
                             IconButton(
@@ -436,6 +662,7 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                                     val updated = config.copy(bankAccounts = next)
                                     config = updated
                                     LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                                    scope.launch { syncBankToServer(bank.copy(isActive = false), idx + 1) }
                                 }
                             ) {
                                 Icon(Icons.Default.DeleteOutline, contentDescription = "Hapus rekening", tint = DangerRed)
@@ -493,8 +720,9 @@ fun PaymentQrSettingsScreen(viewModel: KasirViewModel) {
                         val updated = config.copy(bankAccounts = config.bankAccounts + newBank)
                         config = updated
                         LocalPosExtrasStore.savePaymentQrConfig(context, updated)
+                        scope.launch { syncBankToServer(newBank, updated.bankAccounts.size) }
                         showAddBankDialog = false
-                        viewModel.emitMessage("Rekening ${newBank.bankName} berhasil ditambahkan.")
+                        viewModel.emitMessage("Rekening ${newBank.bankName} berhasil ditambahkan & disinkronkan.")
                     },
                     enabled = bankName.isNotBlank() && accNo.isNotBlank() && accHolder.isNotBlank()
                 ) { Text("Simpan") }

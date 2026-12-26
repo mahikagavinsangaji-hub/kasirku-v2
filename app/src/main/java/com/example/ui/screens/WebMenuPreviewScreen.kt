@@ -105,14 +105,25 @@ fun WebMenuPreviewScreen(
         }.getOrDefault("")
     }
 
-    val previewHtml = remember(storeSettings, webConfig, paymentQrConfig, qrisPreviewDataUri, products, isWideMode) {
+    val estimatedPrepMinutes = remember(context) {
+        com.example.sync.OrderNotificationHelper.getOrderNotifSettings(context).estimatedPrepMinutes
+    }
+    val variantsByProduct = remember(context, products) {
+        products.associate { prod ->
+            prod.id to LocalPosExtrasStore.getProductVariants(context, prod.id)
+        }
+    }
+
+    val previewHtml = remember(storeSettings, webConfig, paymentQrConfig, qrisPreviewDataUri, products, isWideMode, estimatedPrepMinutes, variantsByProduct) {
         WebMenuHtmlBuilder.buildPreviewHtml(
             storeSettings = storeSettings,
             webConfig = webConfig,
             products = products,
             isWidePreview = isWideMode,
             paymentQrConfig = paymentQrConfig,
-            qrisPreviewDataUri = qrisPreviewDataUri
+            qrisPreviewDataUri = qrisPreviewDataUri,
+            estimatedPrepMinutes = estimatedPrepMinutes,
+            variantsByProduct = variantsByProduct
         )
     }
 

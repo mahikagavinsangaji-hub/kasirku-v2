@@ -409,59 +409,134 @@ fun DashboardScreen(
     }
 
     val actionRowBlock: @Composable () -> Unit = {
-        // Action Row: Kas Masuk | Tutup Kasir | Kas Keluar
+        // Action Row: Kas Masuk | Tutup Kasir | Kas Keluar (kompak 34.dp, area sentuh 48.dp, rapi 1 baris)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = { cashFlowInitialType = "Masuk" },
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { cashFlowInitialType = "Masuk" }
                     .testTag("dashboard_cash_in_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Kas Masuk", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    color = SuccessGreen
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDownward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "Kas Masuk",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
-            OutlinedButton(
-                onClick = { showTutupKasirDialog = true },
-                modifier = Modifier
-                    .weight(0.95f)
-                    .heightIn(min = 48.dp)
-                    .testTag("dashboard_tutup_kasir_button"),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.2.dp, PrimaryBlue),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = PrimaryBlueContainer.copy(alpha = 0.45f),
-                    contentColor = PrimaryBlue
-                ),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.LockClock, contentDescription = "Tutup Kasir", modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Tutup Kasir", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            }
-
-            Button(
-                onClick = { cashFlowInitialType = "Keluar" },
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .testTag("dashboard_cash_out_button"),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { showTutupKasirDialog = true }
+                    .testTag("dashboard_tutup_kasir_button"),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.ArrowUpward, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Kas Keluar", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    color = PrimaryBlueContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, PrimaryBlue)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LockClock,
+                            contentDescription = "Tutup Kasir",
+                            tint = PrimaryBlue,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "Tutup Kasir",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = PrimaryBlue,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { cashFlowInitialType = "Keluar" }
+                    .testTag("dashboard_cash_out_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    color = DangerRed
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowUpward,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "Kas Keluar",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
     }
