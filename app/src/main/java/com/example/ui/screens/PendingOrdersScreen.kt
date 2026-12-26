@@ -87,6 +87,7 @@ import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberContainer
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.util.Formatters
+import com.example.util.WhatsAppManager
 
 @Composable
 fun PendingOrdersScreen(
@@ -174,7 +175,22 @@ fun PendingOrdersScreen(
                 onOrderCompleted = { completed ->
                     viewModel.recordCompletedOnlineOrder(completed) { savedRecord ->
                         receiptToShow = savedRecord
-                        viewModel.emitMessage("Pesanan ${completed.queueCode.ifBlank { completed.id.takeLast(5) }} selesai & masuk Riwayat Transaksi.")
+                        val custPhone = savedRecord.parseCustomerPhone().ifBlank { completed.customerWhatsapp }.trim()
+                        val codeLabel = completed.queueCode.ifBlank { completed.id.takeLast(5) }
+                        if (custPhone.isNotBlank()) {
+                            WhatsAppManager.sendReceiptText(
+                                context = context,
+                                transaction = savedRecord,
+                                settings = storeSettings,
+                                customerPhone = custPhone
+                            ).onSuccess {
+                                viewModel.emitMessage("Pesanan $codeLabel selesai — langsung mengirim struk ke WhatsApp pelanggan.")
+                            }.onFailure { err ->
+                                viewModel.emitMessage("Pesanan $codeLabel selesai. Gagal membuka WhatsApp: ${err.message}")
+                            }
+                        } else {
+                            viewModel.emitMessage("Pesanan $codeLabel selesai & masuk Riwayat Transaksi.")
+                        }
                     }
                 }
             )
@@ -491,6 +507,19 @@ fun PendingOrdersScreen(
                 viewModel.settlePendingOrder(orderToSettle, method, paid) { completed ->
                     settlingOrder = null
                     receiptToShow = completed
+                    val custPhone = completed.parseCustomerPhone().trim()
+                    if (custPhone.isNotBlank()) {
+                        WhatsAppManager.sendReceiptText(
+                            context = context,
+                            transaction = completed,
+                            settings = storeSettings,
+                            customerPhone = custPhone
+                        ).onSuccess {
+                            viewModel.emitMessage("Pesanan selesai — langsung mengirim struk ke WhatsApp pelanggan.")
+                        }.onFailure { err ->
+                            viewModel.emitMessage("Pesanan selesai. Gagal membuka WhatsApp: ${err.message}")
+                        }
+                    }
                 }
             }
         )

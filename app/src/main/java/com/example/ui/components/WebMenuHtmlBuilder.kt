@@ -816,7 +816,6 @@ object WebMenuHtmlBuilder {
     <div class="meta-row">
       ${if (openHours.isNotBlank()) """<span class="meta-pill">$openHours</span>""" else ""}
       ${if (address.isNotBlank()) """<span class="meta-pill">$address</span>""" else ""}
-      <span class="meta-pill">Estimasi siap ~$safePrepMinutes mnt</span>
     </div>
     <div class="mode-row">
       ${if (modeButtonsHtml.isNotBlank()) """<div class="mode-switch">$modeButtonsHtml</div>""" else ""}
@@ -1261,7 +1260,7 @@ object WebMenuHtmlBuilder {
     }
     panel.classList.add("show");
     document.getElementById("statusSummary").textContent =
-      simOrder.name + " • " + simOrder.wa + " • " + (simOrder.mode === "DINE_IN" ? "Makan di Tempat" : "Take Away") + " • " + simOrder.payLabel + " • " + rupiah(simOrder.total) + " • Estimasi siap ~" + PREP_MINUTES + " mnt";
+      simOrder.name + " • " + simOrder.wa + " • " + (simOrder.mode === "DINE_IN" ? "Makan di Tempat" : "Take Away") + " • " + simOrder.payLabel + " • " + rupiah(simOrder.total);
 
     var steps = simOrder.payType === "TUNAI"
       ? ["Pesanan dikirim ke penjual", "Diterima & sedang diproses", readyLabel(simOrder.mode), "Selesai (masuk Riwayat Transaksi)"]

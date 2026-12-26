@@ -1008,7 +1008,6 @@ if (str_starts_with($waDigits, '0')) {
       <?php if ($address !== ''): ?><span class="meta-pill"><?= ku_e($address) ?></span><?php endif; ?>
       <?php if ($phone !== ''): ?><span class="meta-pill"><?= ku_e($phone) ?></span><?php endif; ?>
       <?php if ($reqTable !== ''): ?><span class="meta-pill">Meja <?= ku_e($reqTable) ?></span><?php endif; ?>
-      <span class="meta-pill">Estimasi siap ~<?= (int)$prepMinutes ?> mnt</span>
     </div>
     <div class="mode-row">
       <div class="mode-switch">
@@ -1557,10 +1556,6 @@ if (str_starts_with($waDigits, '0')) {
     pillWrap.innerHTML = "";
     var h = statusHuman(order);
     pillWrap.appendChild(el("span", "status-pill " + h.cls, h.text));
-    var prepMin = Number(data.prep_minutes || CFG.prepMinutes || 15);
-    if (order.order_status === "MENUNGGU_VALIDASI" || order.order_status === "MENUNGGU_UPLOAD_BUKTI" || order.order_status === "MENUNGGU_VALIDASI_BAYAR" || order.order_status === "DIPROSES") {
-      pillWrap.appendChild(el("span", "prep-pill", "Estimasi siap ~" + prepMin + " mnt"));
-    }
     if (order.rejection_reason) {
       pillWrap.appendChild(el("div", "msg err", "Alasan: " + order.rejection_reason));
     }

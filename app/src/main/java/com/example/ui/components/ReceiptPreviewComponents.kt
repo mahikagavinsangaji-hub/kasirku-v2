@@ -226,28 +226,28 @@ fun ReceiptPreviewDialog(
                         DashedDivider()
                         Spacer(Modifier.height(8.dp))
 
-                        ReceiptLine("No. Trx", transaction.idTransaksi.takeLast(14))
-                        ReceiptLine("Tanggal", "${transaction.tanggal} ${transaction.waktu}")
-                        ReceiptLine(transaction.resolveKasirRoleLabel(), transaction.kasir)
-                        val customer = transaction.parseCustomerName()
+                        ReceiptMetaLine("No. Trx", transaction.idTransaksi.takeLast(14))
+                        ReceiptMetaLine("Tanggal", "${transaction.tanggal} ${transaction.waktu}")
+                        ReceiptMetaLine(transaction.resolveKasirRoleLabel(), transaction.kasir)
+                        val customer = transaction.parseCustomerName().replace(Regex("\\s+"), " ").trim()
                         if (customer.isNotBlank()) {
-                            ReceiptLine("Pelanggan", customer)
+                            ReceiptMetaLine("Pelanggan", customer)
                         }
-                        val customerPhone = transaction.parseCustomerPhone()
+                        val customerPhone = transaction.parseCustomerPhone().trim()
                         if (resolvedExtra.tampilNoWaPelanggan && customerPhone.isNotBlank()) {
-                            ReceiptLine("No. WA", customerPhone)
+                            ReceiptMetaLine("No. WA", customerPhone)
                         }
-                        val customerNote = transaction.parseCustomerNote()
+                        val customerNote = transaction.parseCustomerNote().replace(Regex("\\s+"), " ").trim()
                         if (customerNote.isNotBlank()) {
-                            ReceiptLine("Keterangan", customerNote)
+                            ReceiptMetaLine("Ket.", customerNote)
                         }
                         val specialLabel = transaction.parseSpecialPriceLabel()
                         if (resolvedExtra.tampilModeLayanan &&
                             (specialLabel.isNotBlank() || transaction.metodePesanan.isNotBlank())
                         ) {
-                            ReceiptLine("Layanan", transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" })
+                            ReceiptMetaLine("Layanan", transaction.metodePesanan.ifBlank { "Harga Khusus ($specialLabel)" })
                         }
-                        ReceiptLine("Status", transaction.status)
+                        ReceiptMetaLine("Status", transaction.status)
 
                         Spacer(Modifier.height(8.dp))
                         DashedDivider()
@@ -698,14 +698,44 @@ private fun DashedDivider() {
 }
 
 @Composable
+private fun ReceiptMetaLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            fontFamily = FontFamily.Monospace,
+            color = SlateTextPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = value,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            fontFamily = FontFamily.Monospace,
+            color = SlateTextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
 private fun ReceiptLine(left: String, right: String, bold: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = left,
             fontSize = if (bold) 13.sp else 11.5.sp,
+            lineHeight = if (bold) 17.sp else 15.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             fontFamily = FontFamily.Monospace,
             color = SlateTextPrimary,
@@ -714,9 +744,11 @@ private fun ReceiptLine(left: String, right: String, bold: Boolean = false) {
         Text(
             text = right,
             fontSize = if (bold) 13.sp else 11.5.sp,
+            lineHeight = if (bold) 17.sp else 15.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             fontFamily = FontFamily.Monospace,
-            color = SlateTextPrimary
+            color = SlateTextPrimary,
+            textAlign = TextAlign.End
         )
     }
 }

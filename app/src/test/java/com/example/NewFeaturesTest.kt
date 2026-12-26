@@ -138,7 +138,7 @@ class NewFeaturesTest {
             variantsByProduct = mapOf(product.id to groups)
         )
 
-        assertTrue(html.contains("Estimasi siap ~20 mnt"))
+        assertFalse(html.contains("Estimasi siap"))
         assertTrue(html.contains("Salin Nominal"))
         assertTrue(html.contains("Salin No. Rekening"))
         assertTrue(html.contains("variantGroups"))

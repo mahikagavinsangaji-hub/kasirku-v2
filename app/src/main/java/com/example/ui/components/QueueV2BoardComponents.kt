@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -91,6 +92,7 @@ import com.example.ui.theme.SuccessGreenContainer
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningAmberContainer
 import com.example.util.Formatters
+import com.example.util.WhatsAppManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -249,6 +251,28 @@ fun QueueV2BoardContent(
         }
     }
 
+    fun openCustomerWa(order: QueueOrderEntity) {
+        val rawWa = order.customerWhatsapp.trim()
+        if (rawWa.isBlank()) {
+            onFeedback("Nomor WhatsApp pelanggan belum diisi.")
+            return
+        }
+        val code = order.queueCode.ifBlank { order.id.takeLast(5) }
+        val greeting = buildString {
+            append("Halo Kak")
+            if (order.customerName.isNotBlank()) append(" ${order.customerName.trim()}")
+            append(", terkait pesanan #$code: ")
+        }
+        WhatsAppManager.openWhatsAppChatWithMessage(
+            context = context,
+            rawPhone = rawWa,
+            message = greeting,
+            preferBusiness = false
+        ).onFailure { err ->
+            onFeedback("Gagal membuka WhatsApp: ${err.message}")
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(color = PureWhite, shadowElevation = 1.dp) {
             Column(
@@ -402,8 +426,8 @@ fun QueueV2BoardContent(
                             .testTag("queue_v2_card_${order.id}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -412,7 +436,7 @@ fun QueueV2BoardContent(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Surface(
@@ -421,19 +445,19 @@ fun QueueV2BoardContent(
                                     ) {
                                         Text(
                                             text = order.queueCode.ifBlank { "#${order.queueSeq}" },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Black,
                                             color = PrimaryBlue,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
                                     }
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = order.customerName.ifBlank { "Pelanggan" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
                                             color = SlateTextPrimary,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
@@ -441,8 +465,9 @@ fun QueueV2BoardContent(
                                                 append(order.serviceModeLabel())
                                                 if (order.customerWhatsapp.isNotBlank()) append(" • ${order.customerWhatsapp}")
                                             },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = SlateTextSecondary
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = SlateTextPrimary
                                         )
                                     }
                                 }
@@ -450,33 +475,34 @@ fun QueueV2BoardContent(
                                     Text(
                                         text = order.statusLabel(),
                                         color = statusFg,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }
 
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Surface(color = SlateBorder.copy(alpha = 0.45f), shape = RoundedCornerShape(6.dp)) {
                                     Text(
                                         text = order.paymentMethodLabel(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
                                         color = SlateTextPrimary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                                 if (order.isEdited) {
                                     Surface(color = WarningAmberContainer, shape = RoundedCornerShape(6.dp)) {
                                         Text(
                                             text = "Diedit",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
                                             color = WarningAmber,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
@@ -484,9 +510,10 @@ fun QueueV2BoardContent(
                                     Surface(color = DangerRedContainer, shape = RoundedCornerShape(6.dp)) {
                                         Text(
                                             text = "Dihapus",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
                                             color = DangerRed,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
@@ -496,22 +523,23 @@ fun QueueV2BoardContent(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                         modifier = Modifier.heightIn(min = 32.dp)
                                     ) {
-                                        Text("Sorotan Baru", style = MaterialTheme.typography.labelSmall)
+                                        Text("Sorotan Baru", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
 
                             if (order.customerNote.isNotBlank()) {
                                 Surface(
-                                    color = PrimaryBlueContainer.copy(alpha = 0.45f),
-                                    shape = RoundedCornerShape(8.dp),
+                                    color = PrimaryBlueContainer.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "Ket: ${order.customerNote}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "Ket. ${order.customerNote}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = PrimaryBlue,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     )
                                 }
                             }
@@ -519,19 +547,23 @@ fun QueueV2BoardContent(
                             val itemsSummary = remember(order.itemsJson) { order.displayItemsSummary() }
                             if (itemsSummary.isNotEmpty()) {
                                 HorizontalDivider(color = SlateBorder)
-                                itemsSummary.take(4).forEach { line ->
-                                    Text(
-                                        text = line,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = SlateTextSecondary
-                                    )
-                                }
-                                if (itemsSummary.size > 4) {
-                                    Text(
-                                        text = "+${itemsSummary.size - 4} item lainnya",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SlateTextMuted
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    itemsSummary.take(6).forEach { line ->
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateTextPrimary
+                                        )
+                                    }
+                                    if (itemsSummary.size > 6) {
+                                        Text(
+                                            text = "+${itemsSummary.size - 6} item lainnya (ketuk kartu untuk detail)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = PrimaryBlue
+                                        )
+                                    }
                                 }
                             }
 
@@ -539,7 +571,8 @@ fun QueueV2BoardContent(
                                 val reasonPrefix = if (order.orderStatus.equals("DIBATALKAN", true)) "Alasan Batal" else "Catatan Penolakan"
                                 Text(
                                     text = "$reasonPrefix: ${order.rejectionReason}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = DangerRed
                                 )
                             }
@@ -553,8 +586,8 @@ fun QueueV2BoardContent(
                             ) {
                                 Text(
                                     text = Formatters.rupiah(order.grandTotal),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Black,
                                     color = PrimaryBlue
                                 )
                                 FlowRow(
@@ -577,27 +610,69 @@ fun QueueV2BoardContent(
 
                                     when (order.orderStatus) {
                                         "MENUNGGU_VALIDASI" -> {
+                                            if (order.customerWhatsapp.isNotBlank()) {
+                                                OutlinedButton(
+                                                    onClick = { openCustomerWa(order) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.2.dp, SuccessGreen),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("queue_v2_wa_btn_${order.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                                        contentDescription = "Hubungi Pelanggan via WhatsApp",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("WA", fontWeight = FontWeight.Bold, maxLines = 1)
+                                                }
+                                            }
                                             OutlinedButton(
                                                 onClick = { rejectDialogOrder = order },
                                                 shape = RoundedCornerShape(10.dp),
                                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed),
-                                                modifier = Modifier.heightIn(min = 48.dp)
-                                            ) { Text("Tolak") }
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("queue_v2_reject_btn_${order.id}")
+                                            ) { Text("Tolak", fontWeight = FontWeight.Bold) }
                                             if (order.isNonCash()) {
                                                 Button(
                                                     onClick = { applyOrderStatus(order, "MENUNGGU_UPLOAD_BUKTI") },
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier.heightIn(min = 48.dp)
-                                                ) { Text("Terima Pesanan") }
+                                                ) { Text("Terima Pesanan", fontWeight = FontWeight.Bold) }
                                             } else {
                                                 Button(
                                                     onClick = { applyOrderStatus(order, "DIPROSES") },
                                                     shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier.heightIn(min = 48.dp)
-                                                ) { Text("Terima & Proses") }
+                                                ) { Text("Terima & Proses", fontWeight = FontWeight.Bold) }
                                             }
                                         }
                                         "MENUNGGU_UPLOAD_BUKTI" -> {
+                                            if (order.customerWhatsapp.isNotBlank()) {
+                                                OutlinedButton(
+                                                    onClick = { openCustomerWa(order) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.2.dp, SuccessGreen),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("queue_v2_wa_btn_${order.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                                        contentDescription = "Hubungi Pelanggan via WhatsApp",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("WA", fontWeight = FontWeight.Bold, maxLines = 1)
+                                                }
+                                            }
                                             val remainMs = (order.updatedAtMs + 300_000L - nowTickMs).coerceAtLeast(0L)
                                             val mins = (remainMs / 60_000L).toInt()
                                             val secs = ((remainMs % 60_000L) / 1000L).toInt()
@@ -613,26 +688,66 @@ fun QueueV2BoardContent(
                                                 Text(
                                                     text = labelText,
                                                     color = if (remainMs <= 60_000L) DangerRed else WarningAmber,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                                 )
                                             }
                                         }
                                         "DIPROSES" -> {
+                                            if (order.customerWhatsapp.isNotBlank()) {
+                                                OutlinedButton(
+                                                    onClick = { openCustomerWa(order) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.2.dp, SuccessGreen),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("queue_v2_wa_btn_${order.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                                        contentDescription = "Hubungi Pelanggan via WhatsApp",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("WA", fontWeight = FontWeight.Bold, maxLines = 1)
+                                                }
+                                            }
                                             Button(
                                                 onClick = { applyOrderStatus(order, "SIAP_DIAMBIL") },
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
-                                            ) { Text(order.readyLabel()) }
+                                            ) { Text(order.readyLabel(), fontWeight = FontWeight.Bold) }
                                         }
                                         "SIAP_DIAMBIL" -> {
+                                            if (order.customerWhatsapp.isNotBlank()) {
+                                                OutlinedButton(
+                                                    onClick = { openCustomerWa(order) },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.2.dp, SuccessGreen),
+                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("queue_v2_wa_btn_${order.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                                        contentDescription = "Hubungi Pelanggan via WhatsApp",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("WA", fontWeight = FontWeight.Bold, maxLines = 1)
+                                                }
+                                            }
                                             Button(
                                                 onClick = { applyOrderStatus(order, "SELESAI") },
                                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
-                                            ) { Text("Selesai") }
+                                            ) { Text("Selesai", fontWeight = FontWeight.Bold) }
                                         }
                                     }
                                 }
@@ -649,20 +764,7 @@ fun QueueV2BoardContent(
         QueueOrderDetailDialog(
             order = target,
             onDismiss = { detailDialogOrder = null },
-            onOpenWa = { wa ->
-                val digits = wa.filter { it.isDigit() }.let {
-                    if (it.startsWith("0")) "62${it.drop(1)}" else it
-                }
-                if (digits.isNotBlank()) {
-                    runCatching {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://wa.me/$digits")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    }
-                }
-            },
+            onOpenWa = { openCustomerWa(target) },
             onOpenProof = {
                 detailDialogOrder = null
                 proofDialogOrder = target
@@ -854,32 +956,38 @@ private fun QueueOrderDetailDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = order.customerName.ifBlank { "Pelanggan Online" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
                             color = SlateTextPrimary
                         )
                         Text(
                             text = "${order.sourceReportLabel()} • ${order.serviceModeLabel()}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SlateTextSecondary
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = SlateTextPrimary
                         )
                         Text(
                             text = "Pembayaran: ${order.paymentMethodLabel()}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = SlateTextSecondary
                         )
                         if (order.customerWhatsapp.isNotBlank()) {
                             TextButton(
                                 onClick = { onOpenWa(order.customerWhatsapp) },
                                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                                modifier = Modifier.heightIn(min = 36.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("WhatsApp: ${order.customerWhatsapp} (Chat)", color = PrimaryBlue)
+                                Text(
+                                    "WhatsApp: ${order.customerWhatsapp} (Chat)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SuccessGreen
+                                )
                             }
                         }
                     }
@@ -887,15 +995,17 @@ private fun QueueOrderDetailDialog(
 
                 if (order.customerNote.isNotBlank()) {
                     Text(
-                        text = "Catatan: ${order.customerNote}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Ket. ${order.customerNote}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = PrimaryBlue
                     )
                 }
                 if (order.rejectionReason.isNotBlank()) {
                     Text(
                         text = "Alasan Penolakan: ${order.rejectionReason}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = DangerRed
                     )
                 }
@@ -903,14 +1013,14 @@ private fun QueueOrderDetailDialog(
                 HorizontalDivider(color = SlateBorder)
                 Text(
                     text = "Daftar Produk Dipesan (${lineItems.sumOf { it.qty }} item)",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = SlateTextPrimary
                 )
                 if (lineItems.isEmpty()) {
                     Text(
                         text = "Rincian produk belum tersedia dari server.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = SlateTextMuted
                     )
                 } else {
@@ -923,36 +1033,36 @@ private fun QueueOrderDetailDialog(
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = "${item.qty}x ${item.name}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
                                     color = SlateTextPrimary
                                 )
                                 if (item.variantName.isNotBlank()) {
                                     Text(
                                         text = "Varian: ${item.variantName}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = SlateTextSecondary
                                     )
                                 }
                                 if (item.note.isNotBlank()) {
                                     Text(
                                         text = "Catatan: ${item.note}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = PrimaryBlue
                                     )
                                 }
                                 if (item.unitPrice > 0L) {
                                     Text(
                                         text = "${Formatters.rupiah(item.unitPrice)} / pcs",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = SlateTextMuted
                                     )
                                 }
                             }
                             Text(
                                 text = Formatters.rupiah(item.lineTotal),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = SlateTextPrimary
                             )
                         }
@@ -965,11 +1075,11 @@ private fun QueueOrderDetailDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Total Pesanan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Total Pesanan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         Formatters.rupiah(order.grandTotal),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Black,
                         color = PrimaryBlue
                     )
                 }
@@ -1015,9 +1125,17 @@ private fun QueueOrderDetailDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (order.customerWhatsapp.isNotBlank()) {
+                    TextButton(
+                        onClick = { onOpenWa(order.customerWhatsapp) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("WA", color = SuccessGreen, fontWeight = FontWeight.Bold)
+                    }
+                }
                 if (order.orderStatus == "MENUNGGU_VALIDASI") {
                     TextButton(onClick = onReject, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Tolak", color = DangerRed)
+                        Text("Tolak", color = DangerRed, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (order.orderStatus in setOf("MENUNGGU_VALIDASI", "DIPROSES", "SIAP_DIAMBIL")) {
